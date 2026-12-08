@@ -14,6 +14,12 @@ Rencana dibuat bertahap supaya setiap tahap bisa langsung dipakai dan sekaligus 
 - Detail nanti di: [smart-plug.md](smart-plug.md)
 
 ## Tahap 3 — Home Assistant + lampu pintar + laporan otomatis
-- Home Assistant sebagai pusat kendali rumah
-- Lampu pintar / lampu otomatis (detail nanti di [lampu.md](lampu.md))
+- Home Assistant sebagai pusat kendali rumah, berjalan di server kecil di rumah (laptop bekas / mini PC)
+- Alat berbasis Tuya/Smart Life atau Matter
+- Lampu pintar / lampu otomatis dari HP (detail nanti di [lampu.md](lampu.md))
+- AC dari HP lewat IR blaster
+- Notifikasi mesin cuci selesai lewat smart plug pengukur daya
+- Otomatisasi bangun pagi: lampu kamar menyala bertahap
+- Deteksi perangkat asing di WiFi rumah
 - Laporan otomatis ke grup keluarga (detail nanti di [laporan-keluarga.md](laporan-keluarga.md))
+- Rencana lengkap, daftar alat, budget, dan urutan pemasangan: [home-assistant.md](home-assistant.md)

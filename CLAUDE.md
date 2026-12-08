@@ -16,6 +16,7 @@ Project pribadi untuk memonitor dan mengelola listrik di rumah. Pemiliknya pemul
 | Smart plug per alat | docs/smart-plug.md | Nanti |
 | Lampu otomatis | docs/lampu.md | Nanti |
 | Laporan bulanan keluarga | docs/laporan-keluarga.md | Nanti |
+| Home Assistant (lampu, AC, mesin cuci, bangun pagi, WiFi) | docs/home-assistant.md | Rencana awal |
 
 ## Aturan kerja
 - Jelaskan dalam bahasa Indonesia yang sederhana, langkah demi langkah
