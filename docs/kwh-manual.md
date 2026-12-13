@@ -43,3 +43,15 @@ Struk token berisi data pribadi (nomor meter, IDPEL, nama, nomor token, rekening
 ## Belum diputuskan (menunggu jawaban)
 3. Cara menghitung harga per kWh. Usulan: **harga efektif** = Rp dibayar ÷ kWh didapat (sudah termasuk pajak & admin).
 4. Fitur tambahan: grafik, anggaran bulanan, backup/export CSV, peringatan token menipis.
+
+## Riset: aplikasi serupa di GitHub (2026-12-13)
+Dilihat dari deskripsi repo (isi README tidak bisa dibuka dari sesi ini):
+
+| Repo | Fitur yang menarik |
+|---|---|
+| doolieSoft/suivi_compteurs_project | Catat angka meteran (listrik/air/gas), grafik, perkiraan tahunan, tanpa akun, data tetap di HP |
+| nurkamol/svet-uchet | Analisis meteran listrik: pemakaian bulanan, tarif bertingkat, grafik, perkiraan; semua di browser, tanpa server |
+| kkingori/tokenstimator | Kalkulator: beli token Rp X dapat berapa kWh |
+| joshuaarao42-arch/KONSUMO | Tren pemakaian, deteksi pola tidak wajar, perkiraan ke depan |
+| Pramodya-Alahakoon/Electricity-Monitoring-App | Peringatan, tips hemat, laporan, cari alat paling boros |
+| GianfrancoPiazzolla/Charge-Master | PWA "premium" pencatat konsumsi energi kendaraan, beberapa profil |
