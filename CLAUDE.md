@@ -12,7 +12,7 @@ Project pribadi untuk memonitor dan mengelola listrik di rumah. Pemiliknya pemul
 | Bagian | Folder / dokumen | Status |
 |---|---|---|
 | Perencanaan umum | docs/roadmap.md | Berjalan |
-| Monitor kWh manual (token) | kwh-tracker/, docs/kwh-manual.md | Sedang dikerjakan |
+| Monitor kWh manual (token) | kwh-tracker/, docs/kwh-manual.md | Versi 1 selesai |
 | Smart plug per alat | docs/smart-plug.md | Nanti |
 | Lampu otomatis | docs/lampu.md | Nanti |
 | Laporan bulanan keluarga | docs/laporan-keluarga.md | Nanti |

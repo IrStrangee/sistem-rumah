@@ -42,9 +42,33 @@ Isi struk pembelian token dan artinya:
 ## Privasi
 Struk token berisi data pribadi (nomor meter, IDPEL, nama, nomor token, rekening). **Jangan** disimpan di repo ini (repo publik) dan jangan dimasukkan ke aplikasi; cukup RP BAYAR dan JML KWH.
 
-## Belum diputuskan (menunggu jawaban)
-3. Cara menghitung harga per kWh. Usulan: **harga efektif** = Rp dibayar ÷ kWh didapat (sudah termasuk pajak & admin).
-4. Fitur tambahan: grafik, anggaran bulanan, backup/export CSV, peringatan token menipis.
+## Keputusan fitur Versi 1 (2026-12-13)
+- Harga per kWh = **harga efektif** pembelian token terakhir (RP BAYAR ÷ JML KWH). Sebelum ada catatan beli token dipakai harga awal di Pengaturan (default Rp1.795).
+- Catat meteran (1 angka, waktu otomatis) dan beli token (2 angka).
+- Ringkasan: rata-rata/hari (7 hari terakhir), minggu ini (mulai Senin), bulan ini, dalam kWh dan Rp.
+- Perkiraan sisa token sekarang dan tanggal habis.
+- Grafik batang 7 dan 30 hari.
+- Peringatan token menipis (default: habis dalam 3 hari).
+- Cek salah input: sisa naik tanpa catatan beli token, maka aplikasi bertanya dulu.
+- Catatan kejadian (opsional) di setiap catatan.
+- Backup/pulihkan CSV + export ringkasan harian untuk Excel.
+
+### Versi 2 (nanti, setelah ada data 2–4 minggu)
+Kalkulator beli token, peringatan hari boros, buku kas token, bulan ini vs bulan lalu, pemakaian per orang, anggaran bulanan.
+
+## Cara hitung di aplikasi
+- Pemakaian antara dua catatan A dan B = sisa A + kWh token yang dibeli di antaranya − sisa B.
+- Pemakaian itu dianggap **merata per jam** antara A dan B, lalu dibagi ke setiap tanggal. Hari yang terlewat otomatis kebagian rata.
+- Biaya = kWh × harga efektif pembelian token terakhir sebelum catatan B.
+- Rata-rata/hari = pemakaian 7 hari terakhir sebelum catatan terakhir ÷ jumlah hari.
+- Perkiraan sisa sekarang = sisa catatan terakhir + token dibeli setelahnya − rata-rata × hari sejak catatan terakhir.
+
+## Teknis
+- File: `kwh-tracker/index.html`, `style.css`, `app.js`, `sw.js` (service worker), `manifest.webmanifest`, `icons/`.
+- Data di localStorage dengan key `sistemrumah_kwh_data_v1`.
+- Cache service worker memakai awalan `sistemrumah-kwh-` dan hanya menghapus cache miliknya sendiri (aman untuk bensin-tracker).
+- Format CSV: pemisah titik koma (;) dan koma desimal, dengan baris `sep=;`, supaya rapi di Excel berbahasa Indonesia.
+- Catatan iPhone: data di Safari dan di ikon Layar Utama **terpisah**. Selalu buka lewat ikon di Layar Utama.
 
 ## Riset: aplikasi serupa di GitHub (2026-12-13)
 Dilihat dari deskripsi repo (isi README tidak bisa dibuka dari sesi ini):
