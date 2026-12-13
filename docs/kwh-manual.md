@@ -15,6 +15,8 @@ Catatan diskusi dan keputusan untuk aplikasi `kwh-tracker/`.
 | Gaya tampilan | **B · Segar Hemat**: tema terang, hijau tosca (#0F766E) dengan aksen hijau limau (#A3E635), kartu sudut membulat, angka sisa kWh besar, bar sisa token, grafik batang 7 hari, tombol besar "+ Catat meteran". | 2026-12-08 |
 | Logo | Logo B: rumah putih berisi jarum meteran di atas kotak hijau tosca. Dibuat sendiri (SVG), bukan logo PLN atau merek lain. | 2026-12-08 |
 | Ikon iPhone | Ikon PNG 180×180 (apple-touch-icon) dibuat dari SVG logo. | 2026-12-08 |
+| Data dari PLN Mobile | Untuk prabayar, PLN Mobile (sejauh yang ditemukan) hanya memberi **riwayat pembelian token**, bukan pemakaian harian. Sisa kWh tetap dibaca dari meteran. | 2026-12-13 |
+| Waktu mencatat | Biasanya **sepulang kantor**. Input harus secepat mungkin: buka app, ketik 1 angka, simpan (tanggal & jam otomatis). | 2026-12-13 |
 | Daya listrik | **R2 / 3500 VA** (dari struk token). | 2026-12-13 |
 
 ## Catatan soal logo & ikon
