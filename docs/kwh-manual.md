@@ -15,13 +15,31 @@ Catatan diskusi dan keputusan untuk aplikasi `kwh-tracker/`.
 | Gaya tampilan | **B · Segar Hemat**: tema terang, hijau tosca (#0F766E) dengan aksen hijau limau (#A3E635), kartu sudut membulat, angka sisa kWh besar, bar sisa token, grafik batang 7 hari, tombol besar "+ Catat meteran". | 2026-12-08 |
 | Logo | Logo B: rumah putih berisi jarum meteran di atas kotak hijau tosca. Dibuat sendiri (SVG), bukan logo PLN atau merek lain. | 2026-12-08 |
 | Ikon iPhone | Ikon PNG 180×180 (apple-touch-icon) dibuat dari SVG logo. | 2026-12-08 |
+| Daya listrik | **R2 / 3500 VA** (dari struk token). | 2026-12-13 |
 
 ## Catatan soal logo & ikon
 - Boleh memakai ikon dari koleksi berlisensi terbuka (mis. Lucide, Tabler Icons, Phosphor; lisensi MIT).
 - Jangan memakai logo PLN / merek lain / gambar acak dari internet.
 
+## Struktur harga token (dari struk, golongan R2/3500 VA)
+Isi struk pembelian token dan artinya:
+
+| Baris di struk | Arti |
+|---|---|
+| NOMINAL | Nilai token yang dibeli |
+| ADMIN BANK | Biaya admin bank/aplikasi (tergantung tempat beli) |
+| RP BAYAR | NOMINAL + ADMIN BANK = uang yang benar-benar keluar |
+| PBJT-TL | Pajak penerangan jalan, sekitar 5% dari Rp stroom (tarif tergantung daerah) |
+| RP STROOM/TOKEN | Nilai listrik setelah pajak = NOMINAL − PBJT-TL |
+| JML KWH | kWh yang masuk ke meteran = RP STROOM ÷ tarif PLN |
+
+- Tarif PLN R2/3500 VA (cek di struk): sekitar **Rp1.699,53/kWh** (sebelum pajak & admin).
+- Karena ada pajak ±5% dan admin, **harga efektif** jadi sekitar Rp1.780–1.800 per kWh.
+- Kesimpulan: aplikasi cukup meminta 2 angka saat beli token: **RP BAYAR** dan **JML KWH**.
+
+## Privasi
+Struk token berisi data pribadi (nomor meter, IDPEL, nama, nomor token, rekening). **Jangan** disimpan di repo ini (repo publik) dan jangan dimasukkan ke aplikasi; cukup RP BAYAR dan JML KWH.
+
 ## Belum diputuskan (menunggu jawaban)
-1. Daya listrik rumah (VA): ditanyakan ke Ayah (lihat struk token: "TARIF/DAYA").
-2. Contoh pembelian token: nominal Rp dan kWh yang didapat.
 3. Cara menghitung harga per kWh. Usulan: **harga efektif** = Rp dibayar ÷ kWh didapat (sudah termasuk pajak & admin).
 4. Fitur tambahan: grafik, anggaran bulanan, backup/export CSV, peringatan token menipis.
