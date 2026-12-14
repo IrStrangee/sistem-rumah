@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kWh Rumah</title>
+  <meta name="theme-color" content="#F4F7F4">
+  <!-- Supaya bisa dipasang di Layar Utama iPhone seperti aplikasi -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="kWh Rumah">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <!-- ===== HALAMAN BERANDA ===== -->
+    <section id="page-home" class="page active">
+      <header class="top">
+        <div>
+          <div class="muted small" id="today-label"></div>
+          <h1>kWh Rumah</h1>
+        </div>
+        <img src="icons/icon.svg" alt="" class="logo">
+      </header>
+
+      <div id="banner" class="banner" hidden></div>
+
+      <!-- Kartu sisa token -->
+      <div class="hero">
+        <div class="hero-label">Perkiraan sisa token sekarang</div>
+        <div class="hero-num"><span id="est-kwh">–</span> <span class="unit">kWh</span></div>
+        <div class="bar"><div class="bar-fill" id="est-bar"></div></div>
+        <div class="hero-sub" id="est-sub">Belum ada catatan. Tekan "+ Catat meteran".</div>
+        <div class="hero-foot" id="last-reading"></div>
+      </div>
+
+      <!-- Ringkasan -->
+      <div class="grid3">
+        <div class="stat"><div class="stat-label">Rata-rata/hari</div><div class="stat-val" id="s-avg">–</div><div class="stat-rp" id="s-avg-rp"></div></div>
+        <div class="stat"><div class="stat-label">Minggu ini</div><div class="stat-val" id="s-week">–</div><div class="stat-rp" id="s-week-rp"></div></div>
+        <div class="stat"><div class="stat-label">Bulan ini</div><div class="stat-val" id="s-month">–</div><div class="stat-rp" id="s-month-rp"></div></div>
+      </div>
+
+      <!-- Grafik -->
+      <div class="card">
+        <div class="card-head">
+          <h2>Pemakaian per hari</h2>
+          <div class="seg" role="group" aria-label="Rentang grafik">
+            <button type="button" class="seg-btn active" data-range="7">7 hari</button>
+            <button type="button" class="seg-btn" data-range="30">30 hari</button>
+          </div>
+        </div>
+        <div id="chart" class="chart"></div>
+        <div class="muted small" id="chart-note"></div>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn primary big" id="btn-reading">+ Catat meteran</button>
+        <button type="button" class="btn secondary big" id="btn-purchase">+ Beli token</button>
+      </div>
+    </section>
+
+    <!-- ===== HALAMAN RIWAYAT ===== -->
+    <section id="page-history" class="page">
+      <header class="top"><h1>Riwayat</h1></header>
+      <div id="history-list"></div>
+    </section>
+
+    <!-- ===== HALAMAN PENGATURAN ===== -->
+    <section id="page-settings" class="page">
+      <header class="top"><h1>Pengaturan</h1></header>
+
+      <div class="card">
+        <h2>Harga & peringatan</h2>
+        <label class="field">
+          <span>Harga per kWh awal (Rp)</span>
+          <input type="text" inputmode="numeric" id="set-price">
+          <small class="muted">Dipakai hanya sampai ada catatan beli token. Setelah itu harga dihitung otomatis: Rp bayar ÷ kWh didapat.</small>
+        </label>
+        <label class="field">
+          <span>Peringatan token menipis jika habis dalam (hari)</span>
+          <input type="text" inputmode="numeric" id="set-lowdays">
+        </label>
+        <button type="button" class="btn primary" id="btn-save-settings">Simpan pengaturan</button>
+      </div>
+
+      <div class="card">
+        <h2>Backup data</h2>
+        <p class="muted small">Data hanya tersimpan di HP ini. Rutin unduh backup (misalnya sebulan sekali) dan simpan di app Files / iCloud Drive.</p>
+        <div class="stack">
+          <button type="button" class="btn secondary" id="btn-export">Unduh backup (CSV)</button>
+          <button type="button" class="btn secondary" id="btn-export-daily">Unduh ringkasan harian (CSV untuk Excel)</button>
+          <label class="btn secondary file-btn">Pulihkan dari backup CSV
+            <input type="file" id="file-import" accept=".csv,text/csv">
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Tentang</h2>
+        <p class="muted small">kWh Rumah <span id="app-version"></span> · bagian dari project Sistem Rumah.</p>
+        <button type="button" class="btn danger" id="btn-reset">Hapus semua data</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Menu bawah -->
+  <nav class="tabbar">
+    <button type="button" class="tab active" data-page="home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8v10H3z"/></svg>Beranda</button>
+    <button type="button" class="tab" data-page="history">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Riwayat</button>
+    <button type="button" class="tab" data-page="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Pengaturan</button>
+  </nav>
+
+  <!-- Form catat meteran -->
+  <dialog id="dlg-reading" class="sheet">
+    <form id="form-reading" method="dialog">
+      <h2>Catat meteran</h2>
+      <label class="field">
+        <span>Sisa kWh di meteran</span>
+        <input type="text" inputmode="decimal" id="r-kwh" placeholder="contoh: 152,40" autocomplete="off" required>
+      </label>
+      <label class="field">
+        <span>Waktu</span>
+        <input type="datetime-local" id="r-time" required>
+      </label>
+      <label class="field">
+        <span>Catatan (opsional)</span>
+        <input type="text" id="r-note" placeholder="contoh: ada tamu, AC nyala seharian">
+      </label>
+      <div class="form-error" id="r-error"></div>
+      <div class="row">
+        <button type="button" class="btn ghost" data-close>Batal</button>
+        <button type="submit" class="btn primary">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Form beli token -->
+  <dialog id="dlg-purchase" class="sheet">
+    <form id="form-purchase" method="dialog">
+      <h2>Beli token</h2>
+      <label class="field">
+        <span>RP BAYAR (total yang dibayar, termasuk admin)</span>
+        <input type="text" inputmode="numeric" id="p-rp" placeholder="contoh: 503.000" autocomplete="off" required>
+      </label>
+      <label class="field">
+        <span>JML KWH (kWh yang didapat)</span>
+        <input type="text" inputmode="decimal" id="p-kwh" placeholder="contoh: 280,2" autocomplete="off" required>
+      </label>
+      <label class="field">
+        <span>Waktu beli / isi token</span>
+        <input type="datetime-local" id="p-time" required>
+      </label>
+      <label class="field">
+        <span>Catatan (opsional)</span>
+        <input type="text" id="p-note" placeholder="contoh: beli lewat BRImo">
+      </label>
+      <div class="form-hint muted small" id="p-hint"></div>
+      <div class="form-error" id="p-error"></div>
+      <div class="row">
+        <button type="button" class="btn ghost" data-close>Batal</button>
+        <button type="submit" class="btn primary">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

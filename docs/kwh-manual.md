@@ -1,0 +1,83 @@
+# Monitor kWh Manual (Token)
+
+Catatan diskusi dan keputusan untuk aplikasi `kwh-tracker/`.
+
+## Ide dasar
+- Setiap hari mencatat **sisa kWh** di meteran token.
+- Saat beli token, mencatat **nominal rupiah** dan **kWh yang didapat**.
+- Aplikasi menghitung pemakaian kWh & biaya per hari, minggu, bulan, dan memperkirakan kapan token habis.
+
+## Keputusan
+
+| Topik | Keputusan | Tanggal |
+|---|---|---|
+| Kebiasaan mencatat | **Tidak tentu**: kadang terlewat 1–2 hari, jam berubah-ubah. Aplikasi harus membagi rata pemakaian di antara dua catatan ke setiap hari yang dilewati. | 2026-12-08 |
+| Gaya tampilan | **B · Segar Hemat**: tema terang, hijau tosca (#0F766E) dengan aksen hijau limau (#A3E635), kartu sudut membulat, angka sisa kWh besar, bar sisa token, grafik batang 7 hari, tombol besar "+ Catat meteran". | 2026-12-08 |
+| Logo | Logo B: rumah putih berisi jarum meteran di atas kotak hijau tosca. Dibuat sendiri (SVG), bukan logo PLN atau merek lain. | 2026-12-08 |
+| Ikon iPhone | Ikon PNG 180×180 (apple-touch-icon) dibuat dari SVG logo. | 2026-12-08 |
+| Data dari PLN Mobile | Untuk prabayar, PLN Mobile (sejauh yang ditemukan) hanya memberi **riwayat pembelian token**, bukan pemakaian harian. Sisa kWh tetap dibaca dari meteran. | 2026-12-13 |
+| Waktu mencatat | Biasanya **sepulang kantor**. Input harus secepat mungkin: buka app, ketik 1 angka, simpan (tanggal & jam otomatis). | 2026-12-13 |
+| Daya listrik | **R2 / 3500 VA** (dari struk token). | 2026-12-13 |
+
+## Catatan soal logo & ikon
+- Boleh memakai ikon dari koleksi berlisensi terbuka (mis. Lucide, Tabler Icons, Phosphor; lisensi MIT).
+- Jangan memakai logo PLN / merek lain / gambar acak dari internet.
+
+## Struktur harga token (dari struk, golongan R2/3500 VA)
+Isi struk pembelian token dan artinya:
+
+| Baris di struk | Arti |
+|---|---|
+| NOMINAL | Nilai token yang dibeli |
+| ADMIN BANK | Biaya admin bank/aplikasi (tergantung tempat beli) |
+| RP BAYAR | NOMINAL + ADMIN BANK = uang yang benar-benar keluar |
+| PBJT-TL | Pajak penerangan jalan, sekitar 5% dari Rp stroom (tarif tergantung daerah) |
+| RP STROOM/TOKEN | Nilai listrik setelah pajak = NOMINAL − PBJT-TL |
+| JML KWH | kWh yang masuk ke meteran = RP STROOM ÷ tarif PLN |
+
+- Tarif PLN R2/3500 VA (cek di struk): sekitar **Rp1.699,53/kWh** (sebelum pajak & admin).
+- Karena ada pajak ±5% dan admin, **harga efektif** jadi sekitar Rp1.780–1.800 per kWh.
+- Kesimpulan: aplikasi cukup meminta 2 angka saat beli token: **RP BAYAR** dan **JML KWH**.
+
+## Privasi
+Struk token berisi data pribadi (nomor meter, IDPEL, nama, nomor token, rekening). **Jangan** disimpan di repo ini (repo publik) dan jangan dimasukkan ke aplikasi; cukup RP BAYAR dan JML KWH.
+
+## Keputusan fitur Versi 1 (2026-12-13)
+- Harga per kWh = **harga efektif** pembelian token terakhir (RP BAYAR ÷ JML KWH). Sebelum ada catatan beli token dipakai harga awal di Pengaturan (default Rp1.795).
+- Catat meteran (1 angka, waktu otomatis) dan beli token (2 angka).
+- Ringkasan: rata-rata/hari (7 hari terakhir), minggu ini (mulai Senin), bulan ini, dalam kWh dan Rp.
+- Perkiraan sisa token sekarang dan tanggal habis.
+- Grafik batang 7 dan 30 hari.
+- Peringatan token menipis (default: habis dalam 3 hari).
+- Cek salah input: sisa naik tanpa catatan beli token, maka aplikasi bertanya dulu.
+- Catatan kejadian (opsional) di setiap catatan.
+- Backup/pulihkan CSV + export ringkasan harian untuk Excel.
+
+### Versi 2 (nanti, setelah ada data 2–4 minggu)
+Kalkulator beli token, peringatan hari boros, buku kas token, bulan ini vs bulan lalu, pemakaian per orang, anggaran bulanan.
+
+## Cara hitung di aplikasi
+- Pemakaian antara dua catatan A dan B = sisa A + kWh token yang dibeli di antaranya − sisa B.
+- Pemakaian itu dianggap **merata per jam** antara A dan B, lalu dibagi ke setiap tanggal. Hari yang terlewat otomatis kebagian rata.
+- Biaya = kWh × harga efektif pembelian token terakhir sebelum catatan B.
+- Rata-rata/hari = pemakaian 7 hari terakhir sebelum catatan terakhir ÷ jumlah hari.
+- Perkiraan sisa sekarang = sisa catatan terakhir + token dibeli setelahnya − rata-rata × hari sejak catatan terakhir.
+
+## Teknis
+- File: `kwh-tracker/index.html`, `style.css`, `app.js`, `sw.js` (service worker), `manifest.webmanifest`, `icons/`.
+- Data di localStorage dengan key `sistemrumah_kwh_data_v1`.
+- Cache service worker memakai awalan `sistemrumah-kwh-` dan hanya menghapus cache miliknya sendiri (aman untuk bensin-tracker).
+- Format CSV: pemisah titik koma (;) dan koma desimal, dengan baris `sep=;`, supaya rapi di Excel berbahasa Indonesia.
+- Catatan iPhone: data di Safari dan di ikon Layar Utama **terpisah**. Selalu buka lewat ikon di Layar Utama.
+
+## Riset: aplikasi serupa di GitHub (2026-12-13)
+Dilihat dari deskripsi repo (isi README tidak bisa dibuka dari sesi ini):
+
+| Repo | Fitur yang menarik |
+|---|---|
+| doolieSoft/suivi_compteurs_project | Catat angka meteran (listrik/air/gas), grafik, perkiraan tahunan, tanpa akun, data tetap di HP |
+| nurkamol/svet-uchet | Analisis meteran listrik: pemakaian bulanan, tarif bertingkat, grafik, perkiraan; semua di browser, tanpa server |
+| kkingori/tokenstimator | Kalkulator: beli token Rp X dapat berapa kWh |
+| joshuaarao42-arch/KONSUMO | Tren pemakaian, deteksi pola tidak wajar, perkiraan ke depan |
+| Pramodya-Alahakoon/Electricity-Monitoring-App | Peringatan, tips hemat, laporan, cari alat paling boros |
+| GianfrancoPiazzolla/Charge-Master | PWA "premium" pencatat konsumsi energi kendaraan, beberapa profil |
