@@ -7,6 +7,8 @@ Catatan diskusi dan keputusan untuk aplikasi `kwh-tracker/`.
 - Saat beli token, mencatat **nominal rupiah** dan **kWh yang didapat**.
 - Aplikasi menghitung pemakaian kWh & biaya per hari, minggu, bulan, dan memperkirakan kapan token habis.
 
+Status: **Versi 1 online** sejak 2026-12-14 di https://irstrangee.github.io/sistem-rumah/kwh-tracker/ dan sudah dipasang di Layar Utama iPhone.
+
 ## Keputusan
 
 | Topik | Keputusan | Tanggal |
