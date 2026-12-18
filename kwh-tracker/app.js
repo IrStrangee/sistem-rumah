@@ -3,48 +3,16 @@
    Semua data disimpan di HP (localStorage), tidak dikirim ke mana pun.
    ========================================================= */
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 
 // PENTING: semua key localStorage memakai awalan "sistemrumah_kwh_"
 // supaya tidak bentrok dengan aplikasi lain (bensin-tracker) di domain yang sama.
-const STORAGE_KEY = 'sistemrumah_kwh_data_v1';
+const STORAGE_KEY = 'sistemrumah_kwh_data_v2';
+const OLD_STORAGE_KEY = 'sistemrumah_kwh_data_v1'; // format lama (versi 1.0), dibiarkan sebagai cadangan
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/* ---------- 1. MENYIMPAN & MEMBACA DATA ---------- */
-
-function defaultSettings() {
-  return {
-    pricePerKwh: 1795, // harga awal, hanya dipakai sebelum ada catatan beli token
-    lowDays: 3,        // peringatan jika token habis dalam X hari
-  };
-}
-
-function loadData() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (saved && Array.isArray(saved.readings)) {
-      return {
-        readings: saved.readings,
-        purchases: saved.purchases || [],
-        settings: Object.assign(defaultSettings(), saved.settings || {}),
-      };
-    }
-  } catch (e) { /* data rusak: mulai dari kosong */ }
-  return { readings: [], purchases: [], settings: defaultSettings() };
-}
-
-let data = loadData();
-
-function saveData() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-}
-
-function newId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-}
-
-/* ---------- 2. FORMAT ANGKA & TANGGAL (gaya Indonesia) ---------- */
+/* ---------- 1. FORMAT ANGKA & TANGGAL (gaya Indonesia) ---------- */
 
 const fmtKwh = (n, digits = 1) =>
   n.toLocaleString('id-ID', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -54,16 +22,16 @@ const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const HARI_PANJANG = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-const fmtDate = (d) => `${HARI_PANJANG[d.getDay()]}, ${d.getDate()} ${BULAN[d.getMonth()]}`;
-const fmtDateYear = (d) => `${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}`;
-const fmtTime = (d) => `${pad(d.getHours())}.${pad(d.getMinutes())}`;
+// Tanggal disimpan sebagai teks "YYYY-MM-DD" (tanpa jam)
 const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const fromKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (k, n) => { const d = fromKey(k); d.setDate(d.getDate() + n); return dayKey(d); };
+const daysBetween = (k1, k2) => Math.round((fromKey(k2) - fromKey(k1)) / DAY_MS);
+const todayKey = () => dayKey(new Date());
 
-// Untuk isi kolom <input type="datetime-local">
-function toLocalInput(d) {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
+const fmtDate = (d) => `${HARI_PANJANG[d.getDay()]}, ${d.getDate()} ${BULAN[d.getMonth()]}`;
+const fmtKey = (k) => fmtDate(fromKey(k));
+const fmtKeyShort = (k) => { const d = fromKey(k); return `${HARI[d.getDay()]} ${d.getDate()} ${BULAN[d.getMonth()]}`; };
 
 // Membaca angka desimal. Koma atau titik sama-sama dianggap pemisah desimal
 // (meteran menampilkan "152.40", orang Indonesia biasa menulis "152,40").
@@ -79,94 +47,145 @@ function parseRupiah(text) {
   return t ? parseInt(t, 10) : NaN;
 }
 
-/* ---------- 3. PERHITUNGAN ---------- */
+/* ---------- 2. MENYIMPAN & MEMBACA DATA ---------- */
 
-const byTime = (a, b) => new Date(a.t) - new Date(b.t);
+function defaultSettings() {
+  return {
+    pricePerKwh: 1795, // harga awal, hanya dipakai sebelum ada catatan beli token
+    lowDays: 3,        // peringatan jika token habis dalam X hari
+  };
+}
 
-// Harga efektif per kWh pada waktu tertentu:
-// pakai pembelian token terakhir sebelum waktu itu (Rp bayar ÷ kWh didapat).
-function priceAt(time, purchases) {
+/*
+  Format data:
+  - readings  (catatan meteran): { id, d: "YYYY-MM-DD", kwh, note, at }
+  - purchases (beli token):      { id, d: "YYYY-MM-DD", rp, kwh, note, at }
+  "d" = tanggal pembukuan (yang dipilih pengguna). "at" = kapan diketik (info saja).
+*/
+
+// Ubah data versi 1.0 (pakai tanggal+jam) ke format baru (tanggal saja).
+// Tanggal yang dipakai = tanggal yang tampil di riwayat; jamnya diabaikan.
+function migrateFromV1(old) {
+  const sorted = [...(old.readings || [])].sort((a, b) => new Date(a.t) - new Date(b.t));
+  const byDate = {};
+  for (const r of sorted) { // kalau satu tanggal ada 2 catatan, yang terakhir dipakai
+    byDate[dayKey(new Date(r.t))] = { id: r.id, d: dayKey(new Date(r.t)), kwh: r.kwh, note: r.note || '', at: r.t };
+  }
+  return {
+    readings: Object.values(byDate),
+    purchases: (old.purchases || []).map((p) => ({ id: p.id, d: dayKey(new Date(p.t)), rp: p.rp, kwh: p.kwh, note: p.note || '', at: p.t })),
+    settings: Object.assign(defaultSettings(), old.settings || {}),
+  };
+}
+
+function loadData() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (saved && Array.isArray(saved.readings)) {
+      return {
+        readings: saved.readings,
+        purchases: saved.purchases || [],
+        settings: Object.assign(defaultSettings(), saved.settings || {}),
+      };
+    }
+    const old = JSON.parse(localStorage.getItem(OLD_STORAGE_KEY));
+    if (old && Array.isArray(old.readings)) {
+      const migrated = migrateFromV1(old);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      return migrated;
+    }
+  } catch (e) { /* data rusak: mulai dari kosong */ }
+  return { readings: [], purchases: [], settings: defaultSettings() };
+}
+
+let data = loadData();
+
+function saveData() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+function newId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+/* ---------- 3. PERHITUNGAN (sistem "tutup buku" per tanggal) ---------- */
+
+// Urutkan berdasarkan tanggal, lalu waktu diketik
+const byDate = (a, b) => a.d.localeCompare(b.d) || String(a.at).localeCompare(String(b.at));
+
+// Harga efektif per kWh untuk suatu tanggal:
+// pakai pembelian token terakhir pada/sebelum tanggal itu (Rp bayar ÷ kWh didapat).
+function priceAt(dateKey, purchases) {
   let price = null;
   for (const p of purchases) {
-    if (new Date(p.t) <= time && p.kwh > 0) price = p.rp / p.kwh;
+    if (p.d <= dateKey && p.kwh > 0) price = p.rp / p.kwh;
   }
   if (price === null && purchases.length > 0) price = purchases[0].rp / purchases[0].kwh;
   return price === null ? data.settings.pricePerKwh : price;
 }
 
 /*
-  Inti perhitungan.
-  Di antara dua catatan meteran (A lalu B):
-     pemakaian = sisa A + token yang dibeli di antaranya − sisa B
-  Pemakaian itu dianggap merata sepanjang waktu antara A dan B,
-  jadi kalau ada hari yang terlewat, pemakaiannya otomatis dibagi rata.
+  Inti perhitungan, seperti buku kas:
+     Terpakai tanggal X = sisa tanggal sebelumnya + token dibeli tanggal X − sisa tanggal X
+  Kalau ada tanggal yang tidak dicatat, pemakaiannya dibagi rata ke semua tanggal itu.
 */
 function compute() {
-  const readings = [...data.readings].sort(byTime);
-  const purchases = [...data.purchases].sort(byTime);
-  const intervals = [];          // potongan waktu antar catatan
-  const usageByReading = {};     // pemakaian sejak catatan sebelumnya (untuk Riwayat)
-  const suspicious = new Set();  // catatan yang angkanya naik tanpa beli token
+  const readings = [...data.readings].sort(byDate);
+  const purchases = [...data.purchases].sort(byDate);
+  const daily = {};             // "YYYY-MM-DD" -> { kwh, rp, split }
+  const usageByReading = {};    // pemakaian sejak catatan sebelumnya (untuk Riwayat)
+  const suspicious = new Set(); // catatan yang angkanya naik tanpa beli token
 
   for (let i = 1; i < readings.length; i++) {
     const a = readings[i - 1], b = readings[i];
-    const ta = new Date(a.t), tb = new Date(b.t);
-    if (tb <= ta) continue;
+    const gap = daysBetween(a.d, b.d);
+    if (gap <= 0) continue;
     const bought = purchases
-      .filter((p) => new Date(p.t) > ta && new Date(p.t) <= tb)
+      .filter((p) => p.d > a.d && p.d <= b.d)
       .reduce((s, p) => s + p.kwh, 0);
     let usage = a.kwh + bought - b.kwh;
     if (usage < -0.05) suspicious.add(b.id);
     usage = Math.max(0, usage);
-    const price = priceAt(tb, purchases);
-    intervals.push({ ta, tb, usage, price });
-    usageByReading[b.id] = { usage, hours: (tb - ta) / 3600000 };
+    const price = priceAt(b.d, purchases);
+    for (let k = 1; k <= gap; k++) {
+      daily[addDays(a.d, k)] = { kwh: usage / gap, rp: (usage / gap) * price, split: gap };
+    }
+    usageByReading[b.id] = { usage, gap, rp: usage * price };
   }
 
-  return { readings, purchases, intervals, usageByReading, suspicious };
+  return { readings, purchases, daily, usageByReading, suspicious };
 }
 
-// Total kWh & Rp yang terpakai di antara waktu t0 dan t1
-function usageBetween(intervals, t0, t1) {
-  let kwh = 0, rp = 0;
-  for (const it of intervals) {
-    const s = Math.max(it.ta, t0), e = Math.min(it.tb, t1);
-    if (e <= s) continue;
-    const part = it.usage * (e - s) / (it.tb - it.ta);
-    kwh += part;
-    rp += part * it.price;
+// Total pemakaian dari tanggal "from" sampai "to" (keduanya ikut dihitung)
+function sumDaily(daily, from, to) {
+  let kwh = 0, rp = 0, days = 0;
+  for (const [k, v] of Object.entries(daily)) {
+    if (k >= from && k <= to) { kwh += v.kwh; rp += v.rp; days++; }
   }
-  return { kwh, rp };
+  return { kwh, rp, days };
 }
 
-// Rata-rata pemakaian per hari selama 7 hari terakhir yang tercatat
+// Rata-rata pemakaian per hari dari 7 tanggal terakhir yang ada datanya
 function averagePerDay(c) {
-  if (c.intervals.length === 0) return null;
-  const first = c.intervals[0].ta;
-  const last = c.intervals[c.intervals.length - 1].tb;
-  const from = new Date(Math.max(first, last - 7 * DAY_MS));
-  const span = (last - from) / DAY_MS;
-  if (span < 0.25) return null; // terlalu pendek untuk dihitung
-  const u = usageBetween(c.intervals, from, last);
-  return { kwh: u.kwh / span, rp: u.rp / span };
+  const keys = Object.keys(c.daily).sort().slice(-7);
+  if (keys.length === 0) return null;
+  const s = sumDaily(c.daily, keys[0], keys[keys.length - 1]);
+  return { kwh: s.kwh / s.days, rp: s.rp / s.days, days: s.days };
 }
 
 // Perkiraan sisa token sekarang & kapan habis
 function estimate(c) {
   if (c.readings.length === 0) return null;
   const last = c.readings[c.readings.length - 1];
-  const lastT = new Date(last.t);
   const now = new Date();
-  const boughtAfter = c.purchases
-    .filter((p) => new Date(p.t) > lastT)
-    .reduce((s, p) => s + p.kwh, 0);
+  const boughtAfter = c.purchases.filter((p) => p.d > last.d).reduce((s, p) => s + p.kwh, 0);
   const avg = averagePerDay(c);
-  const elapsedDays = Math.max(0, (now - lastT) / DAY_MS);
-  let kwhNow = last.kwh + boughtAfter - (avg ? avg.kwh * elapsedDays : 0);
-  kwhNow = Math.max(0, kwhNow);
+  // Sisa yang dicatat = sisa di akhir tanggal itu. Hitung waktu sejak tengah malam setelahnya.
+  const elapsedDays = Math.max(0, (now - fromKey(addDays(last.d, 1))) / DAY_MS);
+  const kwhNow = Math.max(0, last.kwh + boughtAfter - (avg ? avg.kwh * elapsedDays : 0));
   const daysLeft = avg && avg.kwh > 0 ? kwhNow / avg.kwh : null;
   return {
-    last, lastT, kwhNow, avg, daysLeft,
+    last, kwhNow, avg, daysLeft,
     emptyAt: daysLeft !== null ? new Date(now.getTime() + daysLeft * DAY_MS) : null,
   };
 }
@@ -192,7 +211,8 @@ function renderHome() {
   } else {
     $('est-kwh').textContent = fmtKwh(est.kwhNow);
     // Panjang bar: dibandingkan dengan sisa tertinggi dalam 60 hari terakhir
-    const recent = c.readings.filter((r) => now - new Date(r.t) < 60 * DAY_MS).map((r) => r.kwh);
+    const since = addDays(todayKey(), -60);
+    const recent = c.readings.filter((r) => r.d >= since).map((r) => r.kwh);
     const ref = Math.max(est.kwhNow, ...recent, 1);
     $('est-bar').style.width = Math.min(100, (est.kwhNow / ref) * 100) + '%';
 
@@ -207,71 +227,67 @@ function renderHome() {
         banner.textContent = `⚠️ Token menipis: diperkirakan habis ${d < 1 ? 'hari ini' : 'dalam ' + Math.floor(d) + ' hari'}. Siapkan beli token.`;
       }
     }
-    $('last-reading').textContent =
-      `Catatan terakhir: ${fmtKwh(est.last.kwh, 2)} kWh · ${fmtDate(est.lastT)} ${fmtTime(est.lastT)}`;
+    $('last-reading').textContent = `Catatan terakhir: sisa ${fmtKwh(est.last.kwh, 2)} kWh · ${fmtKey(est.last.d)}`;
   }
 
-  // Ringkasan: dihitung sampai catatan terakhir
+  // Ringkasan
   const avg = est ? est.avg : null;
   $('s-avg').textContent = avg ? fmtKwh(avg.kwh) + ' kWh' : '–';
   $('s-avg-rp').textContent = avg ? fmtRp(avg.rp) : '';
 
-  const endT = c.intervals.length ? c.intervals[c.intervals.length - 1].tb : null;
-  const monday = startOfDay(now);
-  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7)); // minggu mulai Senin
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const week = endT ? usageBetween(c.intervals, monday, endT) : null;
-  const month = endT ? usageBetween(c.intervals, monthStart, endT) : null;
-  $('s-week').textContent = week ? fmtKwh(week.kwh) + ' kWh' : '–';
-  $('s-week-rp').textContent = week ? fmtRp(week.rp) : '';
-  $('s-month').textContent = month ? fmtKwh(month.kwh) + ' kWh' : '–';
-  $('s-month-rp').textContent = month ? fmtRp(month.rp) : '';
+  const today = todayKey();
+  const monday = addDays(today, -((now.getDay() + 6) % 7)); // minggu mulai Senin
+  const monthStart = today.slice(0, 8) + '01';
+  const week = sumDaily(c.daily, monday, today);
+  const month = sumDaily(c.daily, monthStart, today);
+  $('s-week').textContent = week.days ? fmtKwh(week.kwh) + ' kWh' : '–';
+  $('s-week-rp').textContent = week.days ? fmtRp(week.rp) : '';
+  $('s-month').textContent = month.days ? fmtKwh(month.kwh) + ' kWh' : '–';
+  $('s-month-rp').textContent = month.days ? fmtRp(month.rp) : '';
 
   renderChart(c);
 }
 
-// Grafik batang pemakaian per hari (SVG)
+// Grafik batang pemakaian per tanggal (SVG), berakhir di hari ini
 function renderChart(c) {
   const box = $('chart');
-  if (c.intervals.length === 0) {
-    box.innerHTML = '<div class="empty muted small">Grafik muncul setelah ada minimal 2 catatan meteran.</div>';
+  if (Object.keys(c.daily).length === 0) {
+    box.innerHTML = '<div class="empty muted small">Grafik muncul setelah ada catatan meteran di 2 tanggal berbeda.</div>';
     $('chart-note').textContent = '';
     return;
   }
-  const first = c.intervals[0].ta;
-  const last = c.intervals[c.intervals.length - 1].tb;
-  const lastDay = startOfDay(last);
-
+  const today = todayKey();
   const days = [];
   for (let i = chartRange - 1; i >= 0; i--) {
-    const d0 = new Date(lastDay); d0.setDate(d0.getDate() - i);
-    const d1 = new Date(d0); d1.setDate(d1.getDate() + 1);
-    const covered = d1 > first && d0 < last;
-    const u = covered ? usageBetween(c.intervals, d0, d1) : null;
-    days.push({ d: d0, kwh: u ? u.kwh : null, partial: d1 > last || d0 < first });
+    const k = addDays(today, -i);
+    days.push({ k, d: fromKey(k), v: c.daily[k] || null });
   }
 
   const W = 340, H = 170, top = 22, bottom = 22;
-  const max = Math.max(1, ...days.map((x) => x.kwh || 0));
+  const max = Math.max(1, ...days.map((x) => (x.v ? x.v.kwh : 0)));
   const slot = W / days.length;
   const bw = Math.max(4, slot * 0.62);
   const showValues = chartRange <= 7;
+  const lastKey = Object.keys(c.daily).sort().pop();
+  let hasSplit = false;
   let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik pemakaian ${chartRange} hari">`;
 
   days.forEach((x, i) => {
     const cx = i * slot + slot / 2;
-    const isLast = i === days.length - 1;
-    if (x.kwh !== null) {
-      const h = Math.max(2, (x.kwh / max) * (H - top - bottom));
+    if (x.v) {
+      const h = Math.max(2, (x.v.kwh / max) * (H - top - bottom));
       const y = H - bottom - h;
-      const fill = isLast ? '#0F766E' : '#B7D3CC';
-      svg += `<rect x="${cx - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="${Math.min(6, bw / 2)}" fill="${fill}"><title>${fmtDate(x.d)}: ${fmtKwh(x.kwh)} kWh</title></rect>`;
+      let fill = x.k === lastKey ? '#0F766E' : '#B7D3CC';
+      if (x.v.split > 1) { fill = x.k === lastKey ? '#5FA59D' : '#D7E8E3'; hasSplit = true; }
+      const extra = x.v.split > 1 ? ` (dibagi rata ${x.v.split} hari)` : '';
+      svg += `<rect x="${cx - bw / 2}" y="${y}" width="${bw}" height="${h}" rx="${Math.min(6, bw / 2)}" fill="${fill}"><title>${fmtKey(x.k)}: ${fmtKwh(x.v.kwh)} kWh${extra}</title></rect>`;
       if (showValues) {
-        svg += `<text x="${cx}" y="${y - 5}" text-anchor="middle" font-size="10" fill="#14302B" font-weight="600">${fmtKwh(x.kwh)}</text>`;
+        svg += `<text x="${cx}" y="${y - 5}" text-anchor="middle" font-size="10" fill="#14302B" font-weight="600">${fmtKwh(x.v.kwh)}</text>`;
       }
     } else {
       svg += `<rect x="${cx - bw / 2}" y="${H - bottom - 2}" width="${bw}" height="2" fill="#D6DDD8"></rect>`;
     }
+    const isLast = i === days.length - 1;
     const label = chartRange <= 7 ? HARI[x.d.getDay()] : (i % 5 === 4 || isLast ? String(x.d.getDate()) : '');
     if (label) {
       svg += `<text x="${cx}" y="${H - 6}" text-anchor="middle" font-size="10" fill="#5B6B66">${label}</text>`;
@@ -279,14 +295,15 @@ function renderChart(c) {
   });
   svg += '</svg>';
   box.innerHTML = svg;
-  $('chart-note').textContent = 'Batang terakhir = hari catatan terakhir (bisa belum penuh sehari).';
+  $('chart-note').textContent = 'Garis tipis = belum dicatat.' + (hasSplit ? ' Batang pucat = hasil bagi rata (ada tanggal terlewat).' : '');
 }
 
-/* ---------- 5. HALAMAN RIWAYAT ---------- */
+/* ---------- 5. HALAMAN RIWAYAT (per tanggal) ---------- */
 
 const ICON_METER = '<svg viewBox="0 0 24 24"><path d="M5 17a7 7 0 1 1 14 0"/><path d="M12 17l4-5"/></svg>';
 const ICON_BUY = '<svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>';
 const ICON_DEL = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+const ICON_EDIT = '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -294,10 +311,11 @@ function escapeHtml(s) {
 
 function renderHistory() {
   const c = compute();
+  // Urutan tampil: tanggal terbaru di atas; dalam satu tanggal, beli token di bawah catatan meteran
   const all = [
     ...data.readings.map((r) => ({ ...r, type: 'reading' })),
     ...data.purchases.map((p) => ({ ...p, type: 'purchase' })),
-  ].sort((a, b) => new Date(b.t) - new Date(a.t));
+  ].sort((a, b) => b.d.localeCompare(a.d) || (a.type === 'reading' ? -1 : 1));
 
   const list = $('history-list');
   if (all.length === 0) {
@@ -307,30 +325,38 @@ function renderHistory() {
 
   let html = '', currentDay = '';
   for (const e of all) {
-    const t = new Date(e.t);
-    const k = dayKey(t);
-    if (k !== currentDay) {
+    if (e.d !== currentDay) {
       if (currentDay) html += '</div>';
-      html += `<div class="day-group"><div class="day-title">${fmtDate(t)} ${t.getFullYear()}</div>`;
-      currentDay = k;
+      html += `<div class="day-group"><div class="day-title">${fmtKey(e.d)} ${e.d.slice(0, 4)}</div>`;
+      currentDay = e.d;
     }
-    let title, sub = fmtTime(t), icon, cls = '', extra = '';
+    let title, sub = '', icon, cls = '', extra = '';
     if (e.type === 'reading') {
       icon = ICON_METER;
       title = `Sisa ${fmtKwh(e.kwh, 2)} kWh`;
       const u = c.usageByReading[e.id];
-      if (u) sub += ` · terpakai ${fmtKwh(u.usage, 2)} kWh dalam ${u.hours >= 36 ? fmtKwh(u.hours / 24) + ' hari' : Math.round(u.hours) + ' jam'}`;
+      if (!u) {
+        sub = 'Catatan pertama (titik awal perhitungan)';
+      } else if (u.gap === 1) {
+        sub = `Terpakai ${fmtKwh(u.usage, 2)} kWh · ${fmtRp(u.rp)}`;
+      } else {
+        sub = `Terpakai ${fmtKwh(u.usage, 2)} kWh · ${fmtRp(u.rp)} untuk ${u.gap} hari`;
+        extra += `<div class="item-split">Dibagi rata: ${fmtKwh(u.usage / u.gap, 2)} kWh/hari sejak ${fmtKeyShort(addDays(e.d, 1 - u.gap))}</div>`;
+      }
       if (c.suspicious.has(e.id)) extra += '<div class="item-warn">Sisa naik padahal tidak ada catatan beli token. Lupa catat beli token?</div>';
     } else {
       icon = ICON_BUY; cls = 'buy';
       title = `Beli token +${fmtKwh(e.kwh, 1)} kWh`;
-      sub += ` · ${fmtRp(e.rp)} · ${fmtRp(e.rp / e.kwh)}/kWh`;
+      sub = `${fmtRp(e.rp)} · ${fmtRp(e.rp / e.kwh)}/kWh`;
     }
     if (e.note) extra += `<div class="item-note">${escapeHtml(e.note)}</div>`;
     html += `<div class="item">
       <div class="item-icon ${cls}">${icon}</div>
       <div class="item-main"><div class="item-title">${title}</div><div class="item-sub">${sub}</div>${extra}</div>
-      <button type="button" class="item-del" aria-label="Hapus catatan" data-del="${e.type}:${e.id}">${ICON_DEL}</button>
+      <div class="item-actions">
+        <button type="button" class="item-del" aria-label="Edit catatan" data-edit="${e.type}:${e.id}">${ICON_EDIT}</button>
+        <button type="button" class="item-del" aria-label="Hapus catatan" data-del="${e.type}:${e.id}">${ICON_DEL}</button>
+      </div>
     </div>`;
   }
   html += '</div>';
@@ -338,6 +364,13 @@ function renderHistory() {
 }
 
 $('history-list').addEventListener('click', (ev) => {
+  const edit = ev.target.closest('[data-edit]');
+  if (edit) {
+    const [type, id] = edit.dataset.edit.split(':');
+    if (type === 'reading') openReadingForm(data.readings.find((r) => r.id === id));
+    else openPurchaseForm(data.purchases.find((p) => p.id === id));
+    return;
+  }
   const btn = ev.target.closest('[data-del]');
   if (!btn) return;
   const [type, id] = btn.dataset.del.split(':');
@@ -351,6 +384,9 @@ $('history-list').addEventListener('click', (ev) => {
 
 /* ---------- 6. FORM CATAT METERAN & BELI TOKEN ---------- */
 
+let editingReadingId = null;
+let editingPurchaseId = null;
+
 function openDialog(dlg) {
   dlg.querySelectorAll('.form-error').forEach((e) => (e.textContent = ''));
   dlg.showModal();
@@ -358,30 +394,40 @@ function openDialog(dlg) {
 document.querySelectorAll('[data-close]').forEach((b) =>
   b.addEventListener('click', () => b.closest('dialog').close()));
 
-$('btn-reading').addEventListener('click', () => {
+const numInput = (n) => String(n).replace('.', ',');
+
+function openReadingForm(existing) {
   $('form-reading').reset();
-  $('r-time').value = toLocalInput(new Date());
+  editingReadingId = existing ? existing.id : null;
+  $('r-title').textContent = existing ? 'Edit catatan meteran' : 'Catat meteran';
+  $('r-kwh').value = existing ? numInput(existing.kwh) : '';
+  $('r-date').value = existing ? existing.d : todayKey();
+  $('r-date').max = todayKey();
+  $('r-note').value = existing ? existing.note || '' : '';
   openDialog($('dlg-reading'));
-  setTimeout(() => $('r-kwh').focus(), 50);
-});
+  if (!existing) setTimeout(() => $('r-kwh').focus(), 50);
+}
+$('btn-reading').addEventListener('click', () => openReadingForm(null));
 
 $('form-reading').addEventListener('submit', (ev) => {
   ev.preventDefault();
   const kwh = parseDecimal($('r-kwh').value);
-  const time = new Date($('r-time').value);
+  const d = $('r-date').value;
   if (isNaN(kwh)) { $('r-error').textContent = 'Isi sisa kWh dengan angka, misalnya 152,40'; return; }
-  if (isNaN(time)) { $('r-error').textContent = 'Waktu belum diisi.'; return; }
-  if (time > new Date(Date.now() + 5 * 60000)) { $('r-error').textContent = 'Waktu tidak boleh di masa depan.'; return; }
+  if (!d) { $('r-error').textContent = 'Tanggal belum diisi.'; return; }
+  if (d > todayKey()) { $('r-error').textContent = 'Tanggal tidak boleh di masa depan.'; return; }
+
+  // Satu tanggal hanya boleh punya satu catatan meteran
+  const same = data.readings.find((r) => r.d === d && r.id !== editingReadingId);
+  if (same && !confirm(`Sudah ada catatan untuk ${fmtKey(d)} (sisa ${fmtKwh(same.kwh, 2)} kWh).\n\nGanti dengan angka baru?`)) return;
 
   // Cek salah input: sisa naik padahal tidak ada catatan beli token
-  const before = [...data.readings].filter((r) => new Date(r.t) < time).sort(byTime).pop();
+  const before = data.readings.filter((r) => r.d < d && r.id !== editingReadingId).sort(byDate).pop();
   if (before) {
-    const bought = data.purchases
-      .filter((p) => new Date(p.t) > new Date(before.t) && new Date(p.t) <= time)
-      .reduce((s, p) => s + p.kwh, 0);
+    const bought = data.purchases.filter((p) => p.d > before.d && p.d <= d).reduce((s, p) => s + p.kwh, 0);
     if (kwh > before.kwh + bought + 0.05) {
       const ok = confirm(
-        `Sisa kWh naik dari ${fmtKwh(before.kwh, 2)} menjadi ${fmtKwh(kwh, 2)}, ` +
+        `Sisa kWh naik dari ${fmtKwh(before.kwh, 2)} (${fmtKey(before.d)}) menjadi ${fmtKwh(kwh, 2)}, ` +
         'padahal belum ada catatan beli token.\n\n' +
         'Tekan "Batal" untuk memeriksa angka atau mencatat beli token dulu.\n' +
         'Tekan "OK" untuk tetap menyimpan.');
@@ -389,20 +435,29 @@ $('form-reading').addEventListener('submit', (ev) => {
     }
   }
 
-  data.readings.push({ id: newId(), t: time.toISOString(), kwh, note: $('r-note').value.trim() });
+  data.readings = data.readings.filter((r) => r.id !== editingReadingId && r.d !== d);
+  data.readings.push({ id: editingReadingId || newId(), d, kwh, note: $('r-note').value.trim(), at: new Date().toISOString() });
   saveData();
   $('dlg-reading').close();
   renderAll();
-  toast('Catatan meteran tersimpan ✓');
+  toast(editingReadingId ? 'Catatan diperbarui ✓' : 'Catatan meteran tersimpan ✓');
 });
 
-$('btn-purchase').addEventListener('click', () => {
+function openPurchaseForm(existing) {
   $('form-purchase').reset();
-  $('p-time').value = toLocalInput(new Date());
+  editingPurchaseId = existing ? existing.id : null;
+  $('p-title').textContent = existing ? 'Edit beli token' : 'Beli token';
+  $('p-rp').value = existing ? existing.rp.toLocaleString('id-ID') : '';
+  $('p-kwh').value = existing ? numInput(existing.kwh) : '';
+  $('p-date').value = existing ? existing.d : todayKey();
+  $('p-date').max = todayKey();
+  $('p-note').value = existing ? existing.note || '' : '';
   $('p-hint').textContent = 'Lihat struk / SMS token: baris "RP BAYAR" dan "JML KWH".';
+  updatePurchaseHint();
   openDialog($('dlg-purchase'));
-  setTimeout(() => $('p-rp').focus(), 50);
-});
+  if (!existing) setTimeout(() => $('p-rp').focus(), 50);
+}
+$('btn-purchase').addEventListener('click', () => openPurchaseForm(null));
 
 function updatePurchaseHint() {
   const rp = parseRupiah($('p-rp').value), kwh = parseDecimal($('p-kwh').value);
@@ -415,16 +470,19 @@ $('form-purchase').addEventListener('submit', (ev) => {
   ev.preventDefault();
   const rp = parseRupiah($('p-rp').value);
   const kwh = parseDecimal($('p-kwh').value);
-  const time = new Date($('p-time').value);
+  const d = $('p-date').value;
   if (!(rp > 0)) { $('p-error').textContent = 'Isi RP BAYAR, misalnya 503000'; return; }
   if (!(kwh > 0)) { $('p-error').textContent = 'Isi JML KWH, misalnya 280,2'; return; }
-  if (isNaN(time)) { $('p-error').textContent = 'Waktu belum diisi.'; return; }
+  if (!d) { $('p-error').textContent = 'Tanggal belum diisi.'; return; }
+  if (d > todayKey()) { $('p-error').textContent = 'Tanggal tidak boleh di masa depan.'; return; }
 
-  data.purchases.push({ id: newId(), t: time.toISOString(), rp, kwh, note: $('p-note').value.trim() });
+  const wasEditing = !!editingPurchaseId;
+  data.purchases = data.purchases.filter((p) => p.id !== editingPurchaseId);
+  data.purchases.push({ id: editingPurchaseId || newId(), d, rp, kwh, note: $('p-note').value.trim(), at: new Date().toISOString() });
   saveData();
   $('dlg-purchase').close();
   renderAll();
-  toast('Pembelian token tersimpan ✓ Jangan lupa catat sisa meteran setelah token dimasukkan.');
+  toast(wasEditing ? 'Pembelian diperbarui ✓' : 'Pembelian token tersimpan ✓ Jangan lupa catat sisa meteran setelah token dimasukkan.');
 });
 
 /* ---------- 7. PENGATURAN, BACKUP & PULIHKAN ---------- */
@@ -449,10 +507,9 @@ $('btn-save-settings').addEventListener('click', () => {
 // CSV memakai titik koma (;) dan koma desimal supaya langsung rapi di Excel berbahasa Indonesia
 const numCsv = (n) => (n === '' || n === undefined || n === null) ? '' : String(n).replace('.', ',');
 const csvCell = (s) => /[";\n]/.test(String(s)) ? '"' + String(s).replace(/"/g, '""') + '"' : String(s);
-const timeCsv = (d) => `${dayKey(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 function download(filename, text) {
-  const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = filename;
@@ -461,32 +518,31 @@ function download(filename, text) {
 }
 
 $('btn-export').addEventListener('click', () => {
-  const rows = [['id', 'jenis', 'waktu', 'sisa_kwh', 'rp_bayar', 'kwh_beli', 'catatan']];
+  const rows = [['id', 'jenis', 'tanggal', 'sisa_kwh', 'rp_bayar', 'kwh_beli', 'catatan']];
   const all = [
-    ...data.readings.map((r) => [r.id, 'meteran', timeCsv(new Date(r.t)), numCsv(r.kwh), '', '', r.note || '']),
-    ...data.purchases.map((p) => [p.id, 'beli_token', timeCsv(new Date(p.t)), '', p.rp, numCsv(p.kwh), p.note || '']),
+    ...data.readings.map((r) => [r.id, 'meteran', r.d, numCsv(r.kwh), '', '', r.note || '']),
+    ...data.purchases.map((p) => [p.id, 'beli_token', p.d, '', p.rp, numCsv(p.kwh), p.note || '']),
   ].sort((a, b) => a[2].localeCompare(b[2]));
   const text = 'sep=;\n' + rows.concat(all).map((r) => r.map(csvCell).join(';')).join('\n');
-  download(`kwh-rumah-backup-${dayKey(new Date())}.csv`, text);
+  download(`kwh-rumah-backup-${todayKey()}.csv`, text);
   toast('Backup diunduh. Simpan di app Files / iCloud Drive.');
 });
 
 $('btn-export-daily').addEventListener('click', () => {
   const c = compute();
-  if (c.intervals.length === 0) { toast('Belum ada data pemakaian'); return; }
-  const first = startOfDay(c.intervals[0].ta), last = c.intervals[c.intervals.length - 1].tb;
-  const rows = [['tanggal', 'hari', 'pemakaian_kwh', 'biaya_rp']];
-  for (let d = new Date(first); d < last; d.setDate(d.getDate() + 1)) {
-    const d1 = new Date(d); d1.setDate(d1.getDate() + 1);
-    const u = usageBetween(c.intervals, d, d1);
-    rows.push([dayKey(d), HARI_PANJANG[d.getDay()], numCsv(u.kwh.toFixed(2)), Math.round(u.rp)]);
+  const keys = Object.keys(c.daily).sort();
+  if (keys.length === 0) { toast('Belum ada data pemakaian'); return; }
+  const rows = [['tanggal', 'hari', 'pemakaian_kwh', 'biaya_rp', 'keterangan']];
+  for (const k of keys) {
+    const v = c.daily[k];
+    rows.push([k, HARI_PANJANG[fromKey(k).getDay()], numCsv(v.kwh.toFixed(2)), Math.round(v.rp), v.split > 1 ? `dibagi rata ${v.split} hari` : '']);
   }
-  download(`kwh-rumah-harian-${dayKey(new Date())}.csv`, 'sep=;\n' + rows.map((r) => r.join(';')).join('\n'));
+  download(`kwh-rumah-harian-${todayKey()}.csv`, 'sep=;\n' + rows.map((r) => r.join(';')).join('\n'));
 });
 
 // Pembaca CSV sederhana (mendukung tanda kutip)
 function parseCsv(text) {
-  text = text.replace(/^﻿/, '');
+  text = text.replace(/^\ufeff/, '');
   const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
   if (lines[0] && lines[0].startsWith('sep=')) lines.shift();
   const sep = lines[0] && lines[0].includes(';') ? ';' : ',';
@@ -515,23 +571,27 @@ $('file-import').addEventListener('change', async (ev) => {
     const rows = parseCsv(await file.text());
     const head = rows.shift().map((h) => h.trim());
     const col = (name) => head.indexOf(name);
-    if (col('jenis') < 0 || col('waktu') < 0) throw new Error('Format file tidak dikenal');
-    const readings = [], purchases = [];
+    // Backup versi baru punya kolom "tanggal"; backup versi 1.0 punya kolom "waktu" (tanggal + jam)
+    const dateCol = col('tanggal') >= 0 ? col('tanggal') : col('waktu');
+    if (col('jenis') < 0 || dateCol < 0) throw new Error('Format file tidak dikenal');
+    const readingsByDate = {}, purchases = [];
     for (const r of rows) {
-      const t = new Date(r[col('waktu')].replace(' ', 'T'));
-      if (isNaN(t)) continue;
+      const d = (r[dateCol] || '').trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
       const id = r[col('id')] || newId();
       const note = r[col('catatan')] || '';
       if (r[col('jenis')] === 'meteran') {
-        readings.push({ id, t: t.toISOString(), kwh: parseDecimal(r[col('sisa_kwh')]), note });
+        const kwh = parseDecimal(r[col('sisa_kwh')]);
+        if (!isNaN(kwh)) readingsByDate[d] = { id, d, kwh, note, at: '' };
       } else if (r[col('jenis')] === 'beli_token') {
-        purchases.push({ id, t: t.toISOString(), rp: parseRupiah(r[col('rp_bayar')]), kwh: parseDecimal(r[col('kwh_beli')]), note });
+        const rp = parseRupiah(r[col('rp_bayar')]), kwh = parseDecimal(r[col('kwh_beli')]);
+        if (rp > 0 && kwh > 0) purchases.push({ id, d, rp, kwh, note, at: '' });
       }
     }
-    const valid = (x) => !isNaN(x.kwh) && (x.rp === undefined || !isNaN(x.rp));
+    const readings = Object.values(readingsByDate);
     if (!confirm(`File berisi ${readings.length} catatan meteran dan ${purchases.length} pembelian token.\n\nGanti SEMUA data di HP ini dengan isi file?`)) return;
-    data.readings = readings.filter(valid);
-    data.purchases = purchases.filter(valid);
+    data.readings = readings;
+    data.purchases = purchases;
     saveData();
     renderAll();
     toast('Data berhasil dipulihkan ✓');

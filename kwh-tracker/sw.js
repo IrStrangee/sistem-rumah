@@ -2,7 +2,7 @@
    PENTING: setiap kali aplikasi diubah, NAIKKAN nomor versi di bawah ini
    supaya HP mengunduh file yang baru. */
 const CACHE_PREFIX = 'sistemrumah-kwh-';   // awalan unik: jangan sentuh cache aplikasi lain (bensin-tracker)
-const CACHE_NAME = CACHE_PREFIX + 'v1';
+const CACHE_NAME = CACHE_PREFIX + 'v2';
 
 const FILES = [
   './',

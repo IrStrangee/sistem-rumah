@@ -121,14 +121,15 @@
   <!-- Form catat meteran -->
   <dialog id="dlg-reading" class="sheet">
     <form id="form-reading" method="dialog">
-      <h2>Catat meteran</h2>
+      <h2 id="r-title">Catat meteran</h2>
       <label class="field">
         <span>Sisa kWh di meteran</span>
         <input type="text" inputmode="decimal" id="r-kwh" placeholder="contoh: 152,40" autocomplete="off" required>
       </label>
       <label class="field">
-        <span>Waktu</span>
-        <input type="datetime-local" id="r-time" required>
+        <span>Untuk tanggal</span>
+        <input type="date" id="r-date" required>
+        <small class="muted">Lupa mencatat semalam? Ganti ke tanggal kemarin.</small>
       </label>
       <label class="field">
         <span>Catatan (opsional)</span>
@@ -145,7 +146,7 @@
   <!-- Form beli token -->
   <dialog id="dlg-purchase" class="sheet">
     <form id="form-purchase" method="dialog">
-      <h2>Beli token</h2>
+      <h2 id="p-title">Beli token</h2>
       <label class="field">
         <span>RP BAYAR (total yang dibayar, termasuk admin)</span>
         <input type="text" inputmode="numeric" id="p-rp" placeholder="contoh: 503.000" autocomplete="off" required>
@@ -155,8 +156,8 @@
         <input type="text" inputmode="decimal" id="p-kwh" placeholder="contoh: 280,2" autocomplete="off" required>
       </label>
       <label class="field">
-        <span>Waktu beli / isi token</span>
-        <input type="datetime-local" id="p-time" required>
+        <span>Tanggal beli / isi token</span>
+        <input type="date" id="p-date" required>
       </label>
       <label class="field">
         <span>Catatan (opsional)</span>

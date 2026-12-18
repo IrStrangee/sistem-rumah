@@ -7,6 +7,8 @@ Catatan diskusi dan keputusan untuk aplikasi `kwh-tracker/`.
 - Saat beli token, mencatat **nominal rupiah** dan **kWh yang didapat**.
 - Aplikasi menghitung pemakaian kWh & biaya per hari, minggu, bulan, dan memperkirakan kapan token habis.
 
+Status: **Versi 1 online** sejak 2026-12-14 di https://irstrangee.github.io/sistem-rumah/kwh-tracker/ dan sudah dipasang di Layar Utama iPhone.
+
 ## Keputusan
 
 | Topik | Keputusan | Tanggal |
@@ -17,6 +19,8 @@ Catatan diskusi dan keputusan untuk aplikasi `kwh-tracker/`.
 | Ikon iPhone | Ikon PNG 180×180 (apple-touch-icon) dibuat dari SVG logo. | 2026-12-08 |
 | Data dari PLN Mobile | Untuk prabayar, PLN Mobile (sejauh yang ditemukan) hanya memberi **riwayat pembelian token**, bukan pemakaian harian. Sisa kWh tetap dibaca dari meteran. | 2026-12-13 |
 | Waktu mencatat | Biasanya **sepulang kantor**. Input harus secepat mungkin: buka app, ketik 1 angka, simpan (tanggal & jam otomatis). | 2026-12-13 |
+| Pengingat | **Tidak pakai** pengingat/otomasi (Shortcuts/Reminders). Pemilik mencatat manual setiap pulang kantor malam hari. | 2026-12-14 |
+| Basis perhitungan | **Per tanggal** (tutup buku harian), bukan per jam. Tanggal diisi sendiri; tanggal kosong dibagi rata. Ada tombol Edit di Riwayat. | 2026-12-18 |
 | Daya listrik | **R2 / 3500 VA** (dari struk token). | 2026-12-13 |
 
 ## Catatan soal logo & ikon
@@ -56,16 +60,26 @@ Struk token berisi data pribadi (nomor meter, IDPEL, nama, nomor token, rekening
 ### Versi 2 (nanti, setelah ada data 2–4 minggu)
 Kalkulator beli token, peringatan hari boros, buku kas token, bulan ini vs bulan lalu, pemakaian per orang, anggaran bulanan.
 
-## Cara hitung di aplikasi
-- Pemakaian antara dua catatan A dan B = sisa A + kWh token yang dibeli di antaranya − sisa B.
-- Pemakaian itu dianggap **merata per jam** antara A dan B, lalu dibagi ke setiap tanggal. Hari yang terlewat otomatis kebagian rata.
-- Biaya = kWh × harga efektif pembelian token terakhir sebelum catatan B.
-- Rata-rata/hari = pemakaian 7 hari terakhir sebelum catatan terakhir ÷ jumlah hari.
-- Perkiraan sisa sekarang = sisa catatan terakhir + token dibeli setelahnya − rata-rata × hari sejak catatan terakhir.
+## Cara hitung di aplikasi (sejak versi 1.1, 2026-12-18)
+Sistem **tutup buku per tanggal**, seperti saldo akhir harian di buku kas. Jam diabaikan.
+- Setiap catatan meteran = **saldo akhir** untuk satu tanggal. Pengguna memilih tanggalnya sendiri (default hari ini). Lupa mencatat semalam lalu membaca meteran pagi harinya? Pilih tanggal kemarin.
+- Satu tanggal hanya punya satu catatan meteran (kalau diisi lagi, aplikasi bertanya untuk mengganti).
+- Terpakai tanggal X = sisa tanggal sebelumnya + token yang dibeli tanggal X − sisa tanggal X.
+- Token yang dibeli pada tanggal yang sama dengan catatan pertama dianggap sudah termasuk di saldo itu.
+- Ada tanggal yang terlewat? Pemakaiannya **dibagi rata** ke semua tanggal itu (ditandai "dibagi rata" dan batang grafik lebih pucat).
+- Biaya = kWh × harga efektif pembelian token terakhir pada/sebelum tanggal itu.
+- Rata-rata/hari = rata-rata 7 tanggal terakhir yang ada datanya.
+- Perkiraan sisa sekarang = sisa catatan terakhir + token dibeli setelahnya − rata-rata × hari sejak akhir tanggal catatan terakhir.
+
+### Kenapa diubah dari versi 1.0
+Versi 1.0 membagi pemakaian per jam di antara dua catatan. Karena pengguna sering mencatat lewat tengah malam, hasilnya membingungkan ("terpakai 14,51 kWh dalam 4 jam", batang 0,6 kWh, rata-rata terlalu tinggi). Pengguna berpikir per tanggal, jadi perhitungan diubah per tanggal.
+
+### Pindah data dari versi 1.0
+Otomatis saat aplikasi dibuka: tanggal = tanggal yang tampil di riwayat lama (jam diabaikan). Data lama tetap disimpan di key `sistemrumah_kwh_data_v1` sebagai cadangan.
 
 ## Teknis
 - File: `kwh-tracker/index.html`, `style.css`, `app.js`, `sw.js` (service worker), `manifest.webmanifest`, `icons/`.
-- Data di localStorage dengan key `sistemrumah_kwh_data_v1`.
+- Data di localStorage dengan key `sistemrumah_kwh_data_v2` (versi 1.0 memakai `sistemrumah_kwh_data_v1`).
 - Cache service worker memakai awalan `sistemrumah-kwh-` dan hanya menghapus cache miliknya sendiri (aman untuk bensin-tracker).
 - Format CSV: pemisah titik koma (;) dan koma desimal, dengan baris `sep=;`, supaya rapi di Excel berbahasa Indonesia.
 - Catatan iPhone: data di Safari dan di ikon Layar Utama **terpisah**. Selalu buka lewat ikon di Layar Utama.
