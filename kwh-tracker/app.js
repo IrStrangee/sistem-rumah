@@ -3,7 +3,7 @@
    Semua data disimpan di HP (localStorage), tidak dikirim ke mana pun.
    ========================================================= */
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 // PENTING: semua key localStorage memakai awalan "sistemrumah_kwh_"
 // supaya tidak bentrok dengan aplikasi lain (bensin-tracker) di domain yang sama.
@@ -41,6 +41,15 @@ function parseDecimal(text) {
   return parseFloat(t);
 }
 
+// Membaca angka format Indonesia yang bisa memakai titik ribuan: "1.699,53" -> 1699.53
+function parseIdNumber(text) {
+  let t = String(text).trim().replace(/\s/g, '');
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  if (!/^\d+(\.\d+)?$/.test(t)) return NaN;
+  return parseFloat(t);
+}
+
 // Membaca rupiah: buang semua selain angka ("Rp503.000" -> 503000)
 function parseRupiah(text) {
   const t = String(text).replace(/[^\d]/g, '');
@@ -53,13 +62,16 @@ function defaultSettings() {
   return {
     pricePerKwh: 1795, // harga awal, hanya dipakai sebelum ada catatan beli token
     lowDays: 3,        // peringatan jika token habis dalam X hari
+    tariff: 1699.53,   // tarif PLN per kWh sebelum pajak (golongan R2/3500 VA)
+    taxPct: 5,         // pajak penerangan jalan (PBJT) dalam persen
   };
 }
 
 /*
   Format data:
   - readings  (catatan meteran): { id, d: "YYYY-MM-DD", kwh, note, at }
-  - purchases (beli token):      { id, d: "YYYY-MM-DD", rp, kwh, note, at }
+  - purchases (beli token):      { id, d: "YYYY-MM-DD", nominal, rp, kwh, note, at }
+    nominal = nilai paket token (mis. 200000), rp = total yang dibayar termasuk admin
   "d" = tanggal pembukuan (yang dipilih pengguna). "at" = kapan diketik (info saja).
 */
 
@@ -347,7 +359,7 @@ function renderHistory() {
     } else {
       icon = ICON_BUY; cls = 'buy';
       title = `Beli token +${fmtKwh(e.kwh, 1)} kWh`;
-      sub = `${fmtRp(e.rp)} · ${fmtRp(e.rp / e.kwh)}/kWh`;
+      sub = `${e.nominal ? "Token " + fmtRp(e.nominal) + " · " : ""}bayar ${fmtRp(e.rp)} · ${fmtRp(e.rp / e.kwh)}/kWh`;
     }
     if (e.note) extra += `<div class="item-note">${escapeHtml(e.note)}</div>`;
     html += `<div class="item">
@@ -447,16 +459,46 @@ function openPurchaseForm(existing) {
   $('form-purchase').reset();
   editingPurchaseId = existing ? existing.id : null;
   $('p-title').textContent = existing ? 'Edit beli token' : 'Beli token';
+  $('p-nominal').value = existing && existing.nominal ? existing.nominal.toLocaleString('id-ID') : '';
   $('p-rp').value = existing ? existing.rp.toLocaleString('id-ID') : '';
   $('p-kwh').value = existing ? numInput(existing.kwh) : '';
   $('p-date').value = existing ? existing.d : todayKey();
   $('p-date').max = todayKey();
   $('p-note').value = existing ? existing.note || '' : '';
-  $('p-hint').textContent = 'Lihat struk / SMS token: baris "RP BAYAR" dan "JML KWH".';
+  $('p-hint').textContent = '';
+  markChips();
   updatePurchaseHint();
   openDialog($('dlg-purchase'));
-  if (!existing) setTimeout(() => $('p-rp').focus(), 50);
 }
+
+// Hitung kWh dari nominal token: nominal ÷ (1 + pajak) ÷ tarif
+// Contoh R2/3500 VA: 500.000 ÷ 1,05 ÷ 1.699,53 = 280,2 kWh (sama dengan struk)
+function kwhFromNominal(nominal) {
+  const s = data.settings;
+  return Math.round((nominal / (1 + s.taxPct / 100) / s.tariff) * 10) / 10;
+}
+
+function markChips() {
+  const n = parseRupiah($('p-nominal').value);
+  document.querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', Number(c.dataset.nominal) === n));
+}
+
+function onNominalChange() {
+  markChips();
+  const n = parseRupiah($('p-nominal').value);
+  if (n > 0) {
+    $('p-kwh').value = numInput(kwhFromNominal(n));
+    $('p-kwh-hint').textContent = `Dihitung otomatis: ${fmtKwh(kwhFromNominal(n))} kWh. Kalau struk mencantumkan JML KWH, boleh diganti.`;
+  }
+  updatePurchaseHint();
+}
+
+document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
+  $('p-nominal').value = Number(c.dataset.nominal).toLocaleString('id-ID');
+  onNominalChange();
+  if (!$('p-rp').value) $('p-rp').focus();
+}));
+$('p-nominal').addEventListener('input', onNominalChange);
 $('btn-purchase').addEventListener('click', () => openPurchaseForm(null));
 
 function updatePurchaseHint() {
@@ -471,14 +513,15 @@ $('form-purchase').addEventListener('submit', (ev) => {
   const rp = parseRupiah($('p-rp').value);
   const kwh = parseDecimal($('p-kwh').value);
   const d = $('p-date').value;
-  if (!(rp > 0)) { $('p-error').textContent = 'Isi RP BAYAR, misalnya 503000'; return; }
-  if (!(kwh > 0)) { $('p-error').textContent = 'Isi JML KWH, misalnya 280,2'; return; }
+  const nominal = parseRupiah($('p-nominal').value);
+  if (!(rp > 0)) { $('p-error').textContent = 'Isi total bayar, misalnya 201650'; return; }
+  if (!(kwh > 0)) { $('p-error').textContent = 'Pilih nominal token, atau isi kWh dari struk (misalnya 112,1)'; return; }
   if (!d) { $('p-error').textContent = 'Tanggal belum diisi.'; return; }
   if (d > todayKey()) { $('p-error').textContent = 'Tanggal tidak boleh di masa depan.'; return; }
 
   const wasEditing = !!editingPurchaseId;
   data.purchases = data.purchases.filter((p) => p.id !== editingPurchaseId);
-  data.purchases.push({ id: editingPurchaseId || newId(), d, rp, kwh, note: $('p-note').value.trim(), at: new Date().toISOString() });
+  data.purchases.push({ id: editingPurchaseId || newId(), d, nominal: nominal > 0 ? nominal : null, rp, kwh, note: $('p-note').value.trim(), at: new Date().toISOString() });
   saveData();
   $('dlg-purchase').close();
   renderAll();
@@ -490,15 +533,21 @@ $('form-purchase').addEventListener('submit', (ev) => {
 function renderSettings() {
   $('set-price').value = Math.round(data.settings.pricePerKwh).toLocaleString('id-ID');
   $('set-lowdays').value = data.settings.lowDays;
+  $('set-tariff').value = data.settings.tariff.toLocaleString('id-ID', { maximumFractionDigits: 2 });
+  $('set-tax').value = String(data.settings.taxPct).replace('.', ',');
   $('app-version').textContent = 'versi ' + APP_VERSION;
 }
 
 $('btn-save-settings').addEventListener('click', () => {
   const price = parseRupiah($('set-price').value);
   const low = parseInt($('set-lowdays').value, 10);
-  if (!(price > 0) || !(low >= 0)) { toast('Periksa lagi isian pengaturan'); return; }
+  const tariff = parseIdNumber($('set-tariff').value);
+  const tax = parseDecimal($('set-tax').value);
+  if (!(price > 0) || !(low >= 0) || !(tariff > 0) || !(tax >= 0)) { toast('Periksa lagi isian pengaturan'); return; }
   data.settings.pricePerKwh = price;
   data.settings.lowDays = low;
+  data.settings.tariff = tariff;
+  data.settings.taxPct = tax;
   saveData();
   renderAll();
   toast('Pengaturan tersimpan ✓');
@@ -518,10 +567,10 @@ function download(filename, text) {
 }
 
 $('btn-export').addEventListener('click', () => {
-  const rows = [['id', 'jenis', 'tanggal', 'sisa_kwh', 'rp_bayar', 'kwh_beli', 'catatan']];
+  const rows = [['id', 'jenis', 'tanggal', 'sisa_kwh', 'rp_bayar', 'kwh_beli', 'catatan', 'nominal_token']];
   const all = [
-    ...data.readings.map((r) => [r.id, 'meteran', r.d, numCsv(r.kwh), '', '', r.note || '']),
-    ...data.purchases.map((p) => [p.id, 'beli_token', p.d, '', p.rp, numCsv(p.kwh), p.note || '']),
+    ...data.readings.map((r) => [r.id, 'meteran', r.d, numCsv(r.kwh), '', '', r.note || '', '']),
+    ...data.purchases.map((p) => [p.id, 'beli_token', p.d, '', p.rp, numCsv(p.kwh), p.note || '', p.nominal || '']),
   ].sort((a, b) => a[2].localeCompare(b[2]));
   const text = 'sep=;\n' + rows.concat(all).map((r) => r.map(csvCell).join(';')).join('\n');
   download(`kwh-rumah-backup-${todayKey()}.csv`, text);
@@ -585,7 +634,8 @@ $('file-import').addEventListener('change', async (ev) => {
         if (!isNaN(kwh)) readingsByDate[d] = { id, d, kwh, note, at: '' };
       } else if (r[col('jenis')] === 'beli_token') {
         const rp = parseRupiah(r[col('rp_bayar')]), kwh = parseDecimal(r[col('kwh_beli')]);
-        if (rp > 0 && kwh > 0) purchases.push({ id, d, rp, kwh, note, at: '' });
+        const nominal = col('nominal_token') >= 0 ? parseRupiah(r[col('nominal_token')] || '') : NaN;
+        if (rp > 0 && kwh > 0) purchases.push({ id, d, nominal: nominal > 0 ? nominal : null, rp, kwh, note, at: '' });
       }
     }
     const readings = Object.values(readingsByDate);
