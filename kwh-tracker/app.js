@@ -3,7 +3,7 @@
    Semua data disimpan di HP (localStorage), tidak dikirim ke mana pun.
    ========================================================= */
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 
 // PENTING: semua key localStorage memakai awalan "sistemrumah_kwh_"
 // supaya tidak bentrok dengan aplikasi lain (bensin-tracker) di domain yang sama.
@@ -236,7 +236,7 @@ function renderHome() {
       $('est-sub').textContent = `${txt} · ${fmtDate(est.emptyAt)}`;
       if (d <= data.settings.lowDays) {
         banner.hidden = false;
-        banner.textContent = `⚠️ Token menipis: diperkirakan habis ${d < 1 ? 'hari ini' : 'dalam ' + Math.floor(d) + ' hari'}. Siapkan beli token.`;
+        $('banner-text').textContent = `⚠️ Token menipis: diperkirakan habis ${d < 1 ? 'hari ini' : 'dalam ' + Math.floor(d) + ' hari'}. Siapkan beli token.`;
       }
     }
     $('last-reading').textContent = `Catatan terakhir: sisa ${fmtKwh(est.last.kwh, 2)} kWh · ${fmtKey(est.last.d)}`;
@@ -453,6 +453,7 @@ $('form-reading').addEventListener('submit', (ev) => {
   $('dlg-reading').close();
   renderAll();
   toast(editingReadingId ? 'Catatan diperbarui ✓' : 'Catatan meteran tersimpan ✓');
+  maybeAskWeekly(d);
 });
 
 function openPurchaseForm(existing) {
@@ -528,7 +529,99 @@ $('form-purchase').addEventListener('submit', (ev) => {
   toast(wasEditing ? 'Pembelian diperbarui ✓' : 'Pembelian token tersimpan ✓ Jangan lupa catat sisa meteran setelah token dimasukkan.');
 });
 
-/* ---------- 7. PENGATURAN, BACKUP & PULIHKAN ---------- */
+/* ---------- 7. LAPORAN KE AYAH (lewat WhatsApp / menu Bagikan) ---------- */
+
+const roundRp = (n) => '± ' + fmtRp(Math.round(n / 1000) * 1000);
+
+// Menyusun teks laporan. Periode = minggu ini (mulai Senin) sampai catatan terakhir.
+// Kalau minggu ini belum ada data, pakai minggu lalu (Senin–Minggu).
+function buildReport() {
+  const c = compute();
+  const keys = Object.keys(c.daily).sort();
+  if (keys.length === 0) return null;
+  const today = todayKey();
+  let from = addDays(today, -((fromKey(today).getDay() + 6) % 7));
+  let to = keys[keys.length - 1];
+  if (to < from) { from = addDays(from, -7); to = addDays(from, 6); }
+  const days = keys.filter((k) => k >= from && k <= to);
+  if (days.length === 0) return null;
+  const sum = sumDaily(c.daily, from, to);
+  const sunday = addDays(from, 6);
+
+  const lines = ['⚡ *Laporan Listrik Rumah*'];
+  lines.push(`${fmtKeyShort(from)} – ${fmtKeyShort(sunday)}` + (days[days.length - 1] < sunday ? ` (data s/d ${fmtKeyShort(days[days.length - 1])})` : ''));
+  lines.push('');
+  lines.push(`Pemakaian: *${fmtKwh(sum.kwh)} kWh* (${roundRp(sum.rp)})`);
+  lines.push(`Rata-rata: ${fmtKwh(sum.kwh / sum.days)} kWh/hari`);
+  const real = days.filter((k) => c.daily[k].split === 1);
+  if (real.length >= 2) {
+    const top = real.reduce((a, b) => (c.daily[b].kwh > c.daily[a].kwh ? b : a));
+    lines.push(`Hari paling boros: ${fmtKeyShort(top)} (${fmtKwh(c.daily[top].kwh)} kWh)`);
+  }
+  if (days.some((k) => c.daily[k].split > 1)) lines.push('_Ada hari yang tidak dicatat, angkanya dibagi rata._');
+  const bought = c.purchases.filter((p) => p.d >= from && p.d <= to);
+  if (bought.length) {
+    lines.push(`Beli token: ${bought.length}x, total ${fmtRp(bought.reduce((s, p) => s + p.rp, 0))}`);
+  }
+
+  const est = estimate(c);
+  if (est) {
+    lines.push('');
+    if (est.daysLeft !== null && est.daysLeft <= data.settings.lowDays) {
+      lines.push(...warningLines(est)); // token menipis: tampilkan peringatan saja
+    } else {
+      lines.push(`Sisa token: ± ${fmtKwh(est.kwhNow)} kWh`);
+      if (est.daysLeft !== null) lines.push(`Perkiraan habis: ± ${Math.floor(est.daysLeft)} hari lagi (${fmtDate(est.emptyAt)})`);
+    }
+  }
+  lines.push('', '_dikirim dari aplikasi kWh Rumah_');
+  return lines.join('\n');
+}
+
+function warningLines(est) {
+  const out = ['⚠️ *Token listrik hampir habis*'];
+  out.push(`Sisa ± ${fmtKwh(est.kwhNow)} kWh, perkiraan habis ${est.daysLeft < 1 ? 'hari ini' : '± ' + Math.floor(est.daysLeft) + ' hari lagi'} (${fmtDate(est.emptyAt)}).`);
+  if (est.avg && est.avg.kwh > 0) {
+    const k = kwhFromNominal(200000);
+    out.push(`Token 200 rb ≈ ${fmtKwh(k)} kWh, cukup ± ${Math.floor(k / est.avg.kwh)} hari.`);
+  }
+  return out;
+}
+
+function buildWarning() {
+  const est = estimate(compute());
+  if (!est || est.daysLeft === null) return null;
+  return warningLines(est).join('\n');
+}
+
+// Buka menu Bagikan iPhone (pilih WhatsApp → Ayah). Kalau tidak tersedia, buka WhatsApp langsung.
+async function shareText(text) {
+  if (!text) { toast('Belum ada data untuk dilaporkan'); return; }
+  if (navigator.share) {
+    try { await navigator.share({ text }); } catch (e) { /* dibatalkan: tidak apa-apa */ }
+  } else {
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+  }
+}
+
+$('btn-share').addEventListener('click', () => shareText(buildReport()));
+$('banner-btn').addEventListener('click', () => shareText(buildWarning()));
+$('btn-weekly-send').addEventListener('click', () => {
+  $('dlg-weekly').close();
+  shareText(buildReport());
+});
+
+// Hari Minggu, setelah mencatat: tawarkan kirim laporan mingguan (sekali per minggu)
+function maybeAskWeekly(d) {
+  // (juga kalau catatan Minggu baru diisi lewat tengah malam, hari Senin dini hari)
+  if (fromKey(d).getDay() !== 0 || d < addDays(todayKey(), -1)) return;
+  if (data.settings.lastWeeklyPrompt === d) return;
+  data.settings.lastWeeklyPrompt = d;
+  saveData();
+  setTimeout(() => $('dlg-weekly').showModal(), 400);
+}
+
+/* ---------- 8. PENGATURAN, BACKUP & PULIHKAN ---------- */
 
 function renderSettings() {
   $('set-price').value = Math.round(data.settings.pricePerKwh).toLocaleString('id-ID');
@@ -659,7 +752,7 @@ $('btn-reset').addEventListener('click', () => {
   toast('Semua data dihapus');
 });
 
-/* ---------- 8. NAVIGASI & LAIN-LAIN ---------- */
+/* ---------- 9. NAVIGASI & LAIN-LAIN ---------- */
 
 document.querySelectorAll('.tab').forEach((tab) =>
   tab.addEventListener('click', () => {

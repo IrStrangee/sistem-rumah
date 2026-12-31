@@ -27,7 +27,10 @@
         <img src="icons/icon.svg" alt="" class="logo">
       </header>
 
-      <div id="banner" class="banner" hidden></div>
+      <div id="banner" class="banner" hidden>
+        <div id="banner-text"></div>
+        <button type="button" class="btn banner-btn" id="banner-btn">Kabari Ayah</button>
+      </div>
 
       <!-- Kartu sisa token -->
       <div class="hero">
@@ -62,6 +65,10 @@
         <button type="button" class="btn primary big" id="btn-reading">+ Catat meteran</button>
         <button type="button" class="btn secondary big" id="btn-purchase">+ Beli token</button>
       </div>
+      <button type="button" class="btn share big" id="btn-share">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4 3 11l7 2 2 7z"/><path d="m10 13 4-4"/></svg>
+        Kirim laporan ke Ayah
+      </button>
     </section>
 
     <!-- ===== HALAMAN RIWAYAT ===== -->
@@ -193,6 +200,16 @@
         <button type="submit" class="btn primary">Simpan</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Ajakan kirim laporan mingguan (muncul hari Minggu setelah mencatat) -->
+  <dialog id="dlg-weekly" class="sheet">
+    <h2>Minggu ini sudah lengkap 🎉</h2>
+    <p class="muted small" id="weekly-text">Kirim laporan mingguan ke Ayah?</p>
+    <div class="row">
+      <button type="button" class="btn ghost" data-close>Nanti</button>
+      <button type="button" class="btn primary" id="btn-weekly-send">Kirim ke Ayah</button>
+    </div>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

@@ -59,6 +59,13 @@ Tidak semua aplikasi pembelian menampilkan JML KWH (contoh: GoPay/Gojek hanya me
 | Rp200.000 | 112,1 |
 | Rp500.000 | 280,2 |
 
+## Laporan ke Ayah (versi 1.3, 2026-12-31)
+Keputusan: **Cara A**, yaitu tombol kirim manual lewat menu Bagikan iPhone (WhatsApp/Mail). Data tetap di HP, tanpa server. Cara B (otomatis lewat Google Sheet + Apps Script, email mingguan, bot Telegram) disimpan sebagai opsi untuk Tahap 3.
+- Tombol **"Kirim laporan ke Ayah"** selalu ada di Beranda. Isi: periode minggu ini (Senin–Minggu, sampai catatan terakhir; kalau minggu ini belum ada data, minggu lalu), total kWh & Rp, rata-rata/hari, hari paling boros (tanpa hari hasil bagi rata), pembelian token, sisa token & perkiraan habis.
+- **Hari Minggu**, setelah menyimpan catatan meteran untuk hari Minggu (termasuk yang diisi Senin dini hari), muncul ajakan kirim laporan mingguan, sekali per minggu.
+- **Token menipis** (habis ≤ batas hari di Pengaturan): banner punya tombol **"Kabari Ayah"** berisi peringatan + berapa hari token 200 rb cukup. Laporan biasa juga memakai peringatan ini sebagai penutup.
+- WhatsApp otomatis tanpa klik tidak bisa gratis (butuh WhatsApp Business API berbayar).
+
 ## Privasi
 Struk token berisi data pribadi (nomor meter, IDPEL, nama, nomor token, rekening). **Jangan** disimpan di repo ini (repo publik) dan jangan dimasukkan ke aplikasi; cukup RP BAYAR dan JML KWH.
 
