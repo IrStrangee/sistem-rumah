@@ -26,3 +26,4 @@ Project pribadi untuk memonitor dan mengelola listrik di rumah. Pemiliknya pemul
 - Repo ini publik: jangan menyimpan data pribadi (alamat, nomor meteran, data pemakaian asli) di repo
 - Setelah mengubah aplikasi, naikkan versi cache di service worker
 - Selalu commit & push hasil kerja sebelum sesi selesai
+- Boleh langsung push ke branch main setelah perubahan diuji (izin pemilik, 2026-12-31), supaya langsung tayang di GitHub Pages tanpa Pull Request
