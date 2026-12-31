@@ -196,3 +196,5 @@ h2 { margin: 0 0 12px; font-size: 17px; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 #ask-text { white-space: pre-line; }
+.home-sync { text-align: center; margin: 10px 0 0; }
+#sync-on .small { margin: 0 0 10px; }

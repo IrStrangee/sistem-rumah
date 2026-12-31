@@ -1,9 +1,10 @@
 /* =========================================================
    kWh Rumah — aplikasi pencatat listrik token (prabayar)
-   Semua data disimpan di HP (localStorage), tidak dikirim ke mana pun.
+   Data disimpan di HP (localStorage). Kalau Sinkron keluarga diaktifkan,
+   catatan juga dikirim ke Google Sheet milik pemilik rumah.
    ========================================================= */
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 
 // PENTING: semua key localStorage memakai awalan "sistemrumah_kwh_"
 // supaya tidak bentrok dengan aplikasi lain (bensin-tracker) di domain yang sama.
@@ -29,6 +30,7 @@ const addDays = (k, n) => { const d = fromKey(k); d.setDate(d.getDate() + n); re
 const daysBetween = (k1, k2) => Math.round((fromKey(k2) - fromKey(k1)) / DAY_MS);
 const todayKey = () => dayKey(new Date());
 
+const fmtTime = (d) => `${pad(d.getHours())}.${pad(d.getMinutes())}`;
 const fmtDate = (d) => `${HARI_PANJANG[d.getDay()]}, ${d.getDate()} ${BULAN[d.getMonth()]}`;
 const fmtKey = (k) => fmtDate(fromKey(k));
 const fmtKeyShort = (k) => { const d = fromKey(k); return `${HARI[d.getDay()]} ${d.getDate()} ${BULAN[d.getMonth()]}`; };
@@ -99,6 +101,8 @@ function loadData() {
         readings: saved.readings,
         purchases: saved.purchases || [],
         settings: Object.assign(defaultSettings(), saved.settings || {}),
+        tombs: saved.tombs || {},
+        sync: saved.sync || null,
       };
     }
     const old = JSON.parse(localStorage.getItem(OLD_STORAGE_KEY));
@@ -112,11 +116,27 @@ function loadData() {
 }
 
 let data = loadData();
+if (!data.tombs) data.tombs = {};
+if (data.sync === undefined) data.sync = null;
 // Versi 1.4: peringatan jadi 2 tingkat (kuning 5 hari, merah 1 hari)
 if (data.settings.urgentDays === undefined) { data.settings.urgentDays = 1; data.settings.lowDays = 5; }
 
-function saveData() {
+// Daftar id yang terakhir tersimpan: untuk mengetahui catatan mana yang dihapus
+const currentIds = () => new Set([...data.readings, ...data.purchases].map((r) => r.id));
+let knownIds = currentIds();
+
+function saveData(opts = {}) {
+  const now = Date.now();
+  let changed = false;
+  const ids = currentIds();
+  for (const r of [...data.readings, ...data.purchases]) {
+    if (!r.upd) { r.upd = now; r.by = r.by || syncName(); changed = true; } // catatan baru / diedit
+    delete data.tombs[r.id];
+  }
+  for (const id of knownIds) if (!ids.has(id) && !data.tombs[id]) { data.tombs[id] = now; changed = true; } // dihapus
+  knownIds = ids;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  if (changed && !opts.fromSync) scheduleSync();
 }
 
 function newId() {
@@ -368,6 +388,7 @@ function renderHistory() {
       title = `Beli token +${fmtKwh(e.kwh, 1)} kWh`;
       sub = `${e.nominal ? "Token " + fmtRp(e.nominal) + " · " : ""}bayar ${fmtRp(e.rp)} · ${fmtRp(e.rp / e.kwh)}/kWh`;
     }
+    if (data.sync && e.by) sub += ` · ${escapeHtml(e.by)}`;
     if (e.note) extra += `<div class="item-note">${escapeHtml(e.note)}</div>`;
     html += `<div class="item">
       <div class="item-icon ${cls}">${icon}</div>
@@ -546,6 +567,7 @@ $('form-purchase').addEventListener('submit', (ev) => {
   $('dlg-purchase').close();
   renderAll();
   if (wasEditing) toast('Pembelian diperbarui ✓');
+  else if (isAyah()) toast('Token tersimpan ✓ Jangan lupa catat sisa meteran setelah token dimasukkan.');
   else askToSend('Token tersimpan ✓', 'Jangan lupa catat sisa meteran setelah token dimasukkan.\n\nKabari Ayah bahwa token sudah diisi?', () => buildBoughtMessage(purchase));
 });
 
@@ -691,7 +713,10 @@ $('btn-ask-send').addEventListener('click', () => {
 
 // Setelah mencatat hari Minggu atau hari terakhir bulan: tawarkan kirim laporan (sekali per tanggal).
 // Juga berlaku kalau catatannya baru diisi lewat tengah malam (keesokan harinya).
+const isAyah = () => /ayah|bapak|papa/i.test(syncName());
+
 function maybeAskReport(d) {
+  if (isAyah()) return;
   if (d < addDays(todayKey(), -1) || data.settings.lastPrompt === d) return;
   const endOfMonth = d === monthEnd(d);
   const sunday = fromKey(d).getDay() === 0;
@@ -702,7 +727,171 @@ function maybeAskReport(d) {
   else askToSend('Sudah hari Minggu 📅', 'Kirim laporan rutin ke Ayah?', buildReport);
 }
 
-/* ---------- 8. PENGATURAN, BACKUP & PULIHKAN ---------- */
+/* ---------- 8. SINKRON KELUARGA (lewat Google Sheet + Apps Script) ---------- */
+// Setiap catatan punya "upd" (waktu terakhir diubah) dan "by" (siapa yang mencatat).
+// Catatan yang dihapus disimpan sebagai "nisan" (data.tombs) supaya hapusnya ikut ke HP lain.
+// Aturan gabung: untuk id yang sama, yang paling baru diubah yang menang.
+
+function syncName() { return (data.sync && data.sync.name) || ''; }
+
+function recordToRow(r, jenis) {
+  const row = { id: r.id, jenis, tanggal: r.d, catatan: r.note || '', oleh: r.by || '', diubah: r.upd || 0, dihapus: '' };
+  if (jenis === 'meteran') row.sisa_kwh = r.kwh;
+  else { row.rp_bayar = r.rp; row.kwh_beli = r.kwh; row.nominal_token = r.nominal || ''; }
+  return row;
+}
+
+function buildRows() {
+  return [
+    ...data.readings.map((r) => recordToRow(r, 'meteran')),
+    ...data.purchases.map((p) => recordToRow(p, 'beli_token')),
+    ...Object.entries(data.tombs).map(([id, upd]) => ({ id, diubah: upd, dihapus: 'ya' })),
+  ];
+}
+
+function rowToRecord(row) {
+  const base = { id: row.id, d: row.tanggal, note: row.catatan || '', by: row.oleh || '', upd: Number(row.diubah) || 0, at: '' };
+  if (row.jenis === 'meteran') return ['reading', { ...base, kwh: Number(row.sisa_kwh) }];
+  if (row.jenis === 'beli_token') return ['purchase', { ...base, rp: Number(row.rp_bayar), kwh: Number(row.kwh_beli), nominal: Number(row.nominal_token) || null }];
+  return [null, null];
+}
+
+// Gabungkan isi Google Sheet dengan isi HP ini
+function mergeRows(rows) {
+  const localUpd = {};
+  for (const r of [...data.readings, ...data.purchases]) localUpd[r.id] = r.upd || 0;
+  for (const [id, t] of Object.entries(data.tombs)) localUpd[id] = Math.max(localUpd[id] || 0, t);
+
+  for (const row of rows) {
+    const upd = Number(row.diubah) || 0;
+    if (!row.id || (localUpd[row.id] !== undefined && upd <= localUpd[row.id])) continue;
+    data.readings = data.readings.filter((r) => r.id !== row.id);
+    data.purchases = data.purchases.filter((p) => p.id !== row.id);
+    if (row.dihapus === 'ya') { data.tombs[row.id] = upd; continue; }
+    const [type, rec] = rowToRecord(row);
+    if (!type || !/^\d{4}-\d{2}-\d{2}$/.test(rec.d) || isNaN(rec.kwh)) continue;
+    delete data.tombs[row.id];
+    (type === 'reading' ? data.readings : data.purchases).push(rec);
+  }
+
+  // Satu tanggal hanya boleh punya satu catatan meteran: yang paling baru diubah yang dipakai
+  let fixed = false;
+  const byDate = {};
+  for (const r of data.readings) {
+    const cur = byDate[r.d];
+    if (!cur || (r.upd || 0) > (cur.upd || 0)) byDate[r.d] = r;
+  }
+  const keep = new Set(Object.values(byDate).map((r) => r.id));
+  for (const r of data.readings) if (!keep.has(r.id)) { data.tombs[r.id] = Date.now(); fixed = true; }
+  data.readings = data.readings.filter((r) => keep.has(r.id));
+  knownIds = currentIds();
+  return fixed;
+}
+
+let syncing = false, syncAgain = false, syncTimer = null;
+
+function scheduleSync(delay = 800) {
+  if (!data.sync) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncNow, delay);
+}
+
+async function syncNow() {
+  if (!data.sync) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  renderSyncStatus('Menyinkronkan…');
+  try {
+    const res = await fetch(data.sync.url, {
+      method: 'POST',
+      body: JSON.stringify({ kunci: data.sync.key, nama: syncName(), rows: buildRows() }),
+    });
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.error || 'Gagal sinkron');
+    const again = mergeRows(j.rows || []);
+    data.sync.last = Date.now();
+    data.sync.error = '';
+    saveData({ fromSync: true });
+    renderAll();
+    if (again) scheduleSync(300);
+  } catch (e) {
+    data.sync.error = navigator.onLine === false ? 'Sedang offline, nanti dikirim otomatis' : 'Gagal sinkron: ' + e.message;
+    saveData({ fromSync: true });
+    renderSyncStatus();
+  } finally {
+    syncing = false;
+    if (syncAgain) { syncAgain = false; scheduleSync(300); }
+  }
+}
+
+function renderSyncStatus(busy) {
+  const on = !!data.sync;
+  $('sync-off').hidden = on;
+  $('sync-on').hidden = !on;
+  let txt = '';
+  if (on) {
+    if (busy) txt = '🔄 ' + busy;
+    else if (data.sync.error) txt = '⚠️ ' + data.sync.error;
+    else if (data.sync.last) txt = '✅ Tersinkron ' + fmtDate(new Date(data.sync.last)) + ', ' + fmtTime(new Date(data.sync.last));
+    else txt = '🔄 Belum pernah sinkron';
+    $('sync-name').textContent = data.sync.name;
+  }
+  $('sync-status').textContent = txt;
+  $('home-sync').hidden = !on;
+  $('home-sync').textContent = on ? txt.replace('Tersinkron', 'Tersinkron dengan keluarga ·') : '';
+}
+
+// Kode sambung: "KWHRUMAH-" + base64 dari {u: link Apps Script, k: kunci}
+function parseJoinCode(text) {
+  const m = (text || '').match(/KWHRUMAH-([A-Za-z0-9_\-+/=]+)/);
+  if (!m) return null;
+  try {
+    let b = m[1].replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+    while (b.length % 4) b += '=';
+    const o = JSON.parse(atob(b));
+    return o.u && o.k ? { url: o.u, key: o.k } : null;
+  } catch (e) { return null; }
+}
+
+function makeJoinCode() {
+  return 'KWHRUMAH-' + btoa(JSON.stringify({ u: data.sync.url, k: data.sync.key })).replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+$('btn-sync-connect').addEventListener('click', async () => {
+  const name = $('sync-name-input').value.trim();
+  const code = parseJoinCode($('sync-code').value);
+  $('sync-error').textContent = '';
+  if (!name) { $('sync-error').textContent = 'Isi nama kamu dulu, misalnya "Ayah".'; return; }
+  if (!code) { $('sync-error').textContent = 'Kode sambung tidak dikenali. Kode diawali KWHRUMAH-'; return; }
+  const n = data.readings.length + data.purchases.length;
+  if (n && !confirm(`Ada ${n} catatan di HP ini. Catatan ini akan digabung dengan data keluarga dan terlihat di semua HP.\n\nLanjutkan?`)) return;
+  data.sync = { url: code.url, key: code.key, name, last: 0, error: '' };
+  for (const r of [...data.readings, ...data.purchases]) if (!r.by) r.by = name;
+  saveData();
+  $('sync-code').value = '';
+  renderSyncStatus();
+  await syncNow();
+  if (data.sync && data.sync.last) toast('Tersambung dengan keluarga ✓');
+});
+
+$('btn-sync-now').addEventListener('click', () => syncNow());
+
+$('btn-sync-share').addEventListener('click', () => shareText(
+  'Kode sambung aplikasi kWh Rumah (khusus keluarga, jangan disebar):\n\n' + makeJoinCode() +
+  '\n\nCara pakai:\n1. Buka ' + location.href.split('#')[0] + ' di Safari\n2. Bagikan → Tambah ke Layar Utama, lalu buka dari ikon kWh Rumah\n' +
+  '3. Pengaturan → Sinkron keluarga → isi nama, tempel kode ini → Sambungkan'));
+
+$('btn-sync-off').addEventListener('click', () => {
+  if (!confirm('Putuskan sinkron di HP ini? Data tetap ada di HP ini dan di Google Sheet, tapi tidak diperbarui lagi.')) return;
+  data.sync = null;
+  saveData();
+  renderAll();
+  toast('Sinkron diputus');
+});
+
+window.addEventListener('online', () => scheduleSync(300));
+
+/* ---------- 9. PENGATURAN, BACKUP & PULIHKAN ---------- */
 
 function renderSettings() {
   $('set-price').value = Math.round(data.settings.pricePerKwh).toLocaleString('id-ID');
@@ -816,7 +1005,7 @@ $('file-import').addEventListener('change', async (ev) => {
       }
     }
     const readings = Object.values(readingsByDate);
-    if (!confirm(`File berisi ${readings.length} catatan meteran dan ${purchases.length} pembelian token.\n\nGanti SEMUA data di HP ini dengan isi file?`)) return;
+    if (!confirm(`File berisi ${readings.length} catatan meteran dan ${purchases.length} pembelian token.\n\nGanti SEMUA data di HP ini dengan isi file?` + (data.sync ? '\n\nKarena sinkron aktif, data keluarga juga ikut diganti.' : ''))) return;
     data.readings = readings;
     data.purchases = purchases;
     saveData();
@@ -828,15 +1017,16 @@ $('file-import').addEventListener('change', async (ev) => {
 });
 
 $('btn-reset').addEventListener('click', () => {
-  if (!confirm('Hapus SEMUA catatan? Sebaiknya unduh backup dulu.')) return;
+  if (!confirm('Hapus SEMUA catatan? Sebaiknya unduh backup dulu.' + (data.sync ? '\n\nKarena sinkron aktif, catatan di HP keluarga juga ikut terhapus.' : ''))) return;
   if (!confirm('Yakin? Data yang dihapus tidak bisa dikembalikan.')) return;
-  data = { readings: [], purchases: [], settings: data.settings };
+  data.readings = [];
+  data.purchases = [];
   saveData();
   renderAll();
   toast('Semua data dihapus');
 });
 
-/* ---------- 9. NAVIGASI & LAIN-LAIN ---------- */
+/* ---------- 10. NAVIGASI & LAIN-LAIN ---------- */
 
 document.querySelectorAll('.tab').forEach((tab) =>
   tab.addEventListener('click', () => {
@@ -865,11 +1055,13 @@ function renderAll() {
   renderHome();
   renderHistory();
   renderSettings();
+  renderSyncStatus();
 }
 
 renderAll();
-// Perbarui perkiraan saat aplikasi dibuka lagi dari latar belakang
-document.addEventListener('visibilitychange', () => { if (!document.hidden) renderHome(); });
+scheduleSync(100);
+// Saat aplikasi dibuka lagi dari latar belakang: perbarui perkiraan & ambil data keluarga terbaru
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderHome(); scheduleSync(100); } });
 
 // Service worker: supaya aplikasi bisa dibuka walau sedang offline
 if ('serviceWorker' in navigator) {

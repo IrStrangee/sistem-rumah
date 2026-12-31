@@ -75,6 +75,14 @@ Keputusan pemilik: laporan tidak lagi per minggu, tapi **per bulan kalender** (D
 - **Kabar token sudah diisi**: setelah menyimpan Beli token, ada ajakan kirim "✅ Token listrik sudah diisi" ke Ayah, supaya tidak beli dobel.
 - **Cek angka janggal**: kalau pemakaian per hari > 2× rata-rata 7 hari terakhir, aplikasi bertanya dulu sebelum menyimpan (bisa karena catatan beli token dobel, token belum dimasukkan ke meteran, atau salah ketik).
 
+## Sinkron keluarga (versi 1.5, 2026-12-31)
+Keputusan pemilik: aplikasi dipakai 3 orang (saya, Ayah, Kakak) dengan data yang sama, semuanya boleh mencatat.
+- Teknologi: **Google Sheet + Apps Script** sebagai gudang data bersama (gratis, data di Google Drive pemilik, pemilik sudah biasa Apps Script). Firebase/Supabase tidak dipilih karena lebih teknis dan data di pihak ketiga.
+- Orang rumah tetap memakai aplikasi kWh Rumah yang sama. Sambung lewat **kode sambung** `KWHRUMAH-...` (link + kunci) yang dikirim lewat WhatsApp, lalu ditempel di Pengaturan. QR tidak dipakai karena iPhone memisahkan data Safari dan aplikasi Layar Utama.
+- Aturan gabung: per catatan, yang paling baru diubah menang; hapus disimpan sebagai tanda "dihapus" supaya ikut ke HP lain; satu tanggal satu catatan meteran (yang terakhir disimpan).
+- Kode Apps Script ada di `kwh-tracker/apps-script/Code.gs` (tanpa rahasia; kunci dibuat otomatis di Properti Skrip). Panduan pemasangan: `docs/panduan-sinkron.md`.
+- Pengaturan (harga, batas peringatan) tetap per HP, tidak ikut disinkron.
+
 ## Privasi
 Struk token berisi data pribadi (nomor meter, IDPEL, nama, nomor token, rekening). **Jangan** disimpan di repo ini (repo publik) dan jangan dimasukkan ke aplikasi; cukup RP BAYAR dan JML KWH.
 

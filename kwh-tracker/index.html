@@ -69,6 +69,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4 3 11l7 2 2 7z"/><path d="m10 13 4-4"/></svg>
         Kirim laporan ke Ayah
       </button>
+      <p class="muted small home-sync" id="home-sync" hidden></p>
     </section>
 
     <!-- ===== HALAMAN RIWAYAT ===== -->
@@ -107,6 +108,32 @@
           <small class="muted">Dipakai untuk menghitung kWh dari nominal token: nominal ÷ (1 + pajak) ÷ tarif.</small>
         </label>
         <button type="button" class="btn primary" id="btn-save-settings">Simpan pengaturan</button>
+      </div>
+
+      <div class="card" id="sync-card">
+        <h2>Sinkron keluarga</h2>
+        <div id="sync-off">
+          <p class="muted small">Sambungkan supaya catatan di HP ini sama dengan HP keluarga lain. Kode sambung didapat dari Google Sheet rumah (lihat panduan), atau dari HP keluarga yang sudah tersambung.</p>
+          <label class="field">
+            <span>Nama kamu</span>
+            <input type="text" id="sync-name-input" placeholder="misalnya: Ayah" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Kode sambung</span>
+            <input type="text" id="sync-code" placeholder="KWHRUMAH-..." autocomplete="off" autocapitalize="off" spellcheck="false">
+          </label>
+          <p class="form-error" id="sync-error"></p>
+          <button type="button" class="btn primary" id="btn-sync-connect">Sambungkan</button>
+        </div>
+        <div id="sync-on" hidden>
+          <p class="small">Tersambung sebagai <b id="sync-name"></b></p>
+          <p class="muted small" id="sync-status"></p>
+          <div class="stack">
+            <button type="button" class="btn secondary" id="btn-sync-now">Sinkron sekarang</button>
+            <button type="button" class="btn secondary" id="btn-sync-share">Kirim kode sambung ke keluarga</button>
+            <button type="button" class="btn ghost" id="btn-sync-off">Putuskan sinkron di HP ini</button>
+          </div>
+        </div>
       </div>
 
       <div class="card">
