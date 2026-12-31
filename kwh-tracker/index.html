@@ -27,7 +27,10 @@
         <img src="icons/icon.svg" alt="" class="logo">
       </header>
 
-      <div id="banner" class="banner" hidden></div>
+      <div id="banner" class="banner" hidden>
+        <div id="banner-text"></div>
+        <button type="button" class="btn banner-btn" id="banner-btn">Kabari Ayah</button>
+      </div>
 
       <!-- Kartu sisa token -->
       <div class="hero">
@@ -62,6 +65,10 @@
         <button type="button" class="btn primary big" id="btn-reading">+ Catat meteran</button>
         <button type="button" class="btn secondary big" id="btn-purchase">+ Beli token</button>
       </div>
+      <button type="button" class="btn share big" id="btn-share">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4 3 11l7 2 2 7z"/><path d="m10 13 4-4"/></svg>
+        Kirim laporan ke Ayah
+      </button>
     </section>
 
     <!-- ===== HALAMAN RIWAYAT ===== -->
@@ -84,6 +91,16 @@
         <label class="field">
           <span>Peringatan token menipis jika habis dalam (hari)</span>
           <input type="text" inputmode="numeric" id="set-lowdays">
+        </label>
+        <label class="field">
+          <span>Tarif PLN per kWh (Rp, sebelum pajak)</span>
+          <input type="text" inputmode="decimal" id="set-tariff">
+          <small class="muted">Golongan R2/3500 VA: 1.699,53. Ganti hanya kalau pemerintah mengubah tarif.</small>
+        </label>
+        <label class="field">
+          <span>Pajak penerangan jalan / PBJT (%)</span>
+          <input type="text" inputmode="decimal" id="set-tax">
+          <small class="muted">Dipakai untuk menghitung kWh dari nominal token: nominal ÷ (1 + pajak) ÷ tarif.</small>
         </label>
         <button type="button" class="btn primary" id="btn-save-settings">Simpan pengaturan</button>
       </div>
@@ -147,13 +164,26 @@
   <dialog id="dlg-purchase" class="sheet">
     <form id="form-purchase" method="dialog">
       <h2 id="p-title">Beli token</h2>
+      <div class="field">
+        <span id="p-nominal-label">Nominal token</span>
+        <div class="chips" role="group" aria-labelledby="p-nominal-label">
+          <button type="button" class="chip" data-nominal="20000">20 rb</button>
+          <button type="button" class="chip" data-nominal="50000">50 rb</button>
+          <button type="button" class="chip" data-nominal="100000">100 rb</button>
+          <button type="button" class="chip" data-nominal="200000">200 rb</button>
+          <button type="button" class="chip" data-nominal="500000">500 rb</button>
+          <button type="button" class="chip" data-nominal="1000000">1 jt</button>
+        </div>
+        <input type="text" inputmode="numeric" id="p-nominal" placeholder="atau ketik nominal, contoh: 200.000" autocomplete="off" aria-label="Nominal token (Rp)">
+      </div>
       <label class="field">
-        <span>RP BAYAR (total yang dibayar, termasuk admin)</span>
+        <span>Total bayar (termasuk admin)</span>
         <input type="text" inputmode="numeric" id="p-rp" placeholder="contoh: 503.000" autocomplete="off" required>
       </label>
       <label class="field">
-        <span>JML KWH (kWh yang didapat)</span>
-        <input type="text" inputmode="decimal" id="p-kwh" placeholder="contoh: 280,2" autocomplete="off" required>
+        <span>kWh yang didapat</span>
+        <input type="text" inputmode="decimal" id="p-kwh" placeholder="terisi otomatis dari nominal" autocomplete="off" required>
+        <small class="muted" id="p-kwh-hint">Terisi otomatis dari nominal. Kalau struk mencantumkan JML KWH, boleh diganti.</small>
       </label>
       <label class="field">
         <span>Tanggal beli / isi token</span>
@@ -170,6 +200,16 @@
         <button type="submit" class="btn primary">Simpan</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Ajakan kirim laporan mingguan (muncul hari Minggu setelah mencatat) -->
+  <dialog id="dlg-weekly" class="sheet">
+    <h2>Minggu ini sudah lengkap 🎉</h2>
+    <p class="muted small" id="weekly-text">Kirim laporan mingguan ke Ayah?</p>
+    <div class="row">
+      <button type="button" class="btn ghost" data-close>Nanti</button>
+      <button type="button" class="btn primary" id="btn-weekly-send">Kirim ke Ayah</button>
+    </div>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

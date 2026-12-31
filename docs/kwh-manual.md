@@ -43,6 +43,29 @@ Isi struk pembelian token dan artinya:
 - Karena ada pajak ±5% dan admin, **harga efektif** jadi sekitar Rp1.780–1.800 per kWh.
 - Kesimpulan: aplikasi cukup meminta 2 angka saat beli token: **RP BAYAR** dan **JML KWH**.
 
+## Hitung kWh otomatis dari nominal token (versi 1.2, 2026-12-30)
+Tidak semua aplikasi pembelian menampilkan JML KWH (contoh: GoPay/Gojek hanya menampilkan jumlah, admin dan total).
+- Rumus: **kWh = nominal token ÷ (1 + PBJT) ÷ tarif PLN**, dibulatkan 1 desimal seperti di struk.
+- Dicek dengan struk BRImo: 500.000 ÷ 1,05 ÷ 1.699,53 = 280,2 kWh (sama persis).
+- Biaya admin tidak mengurangi kWh; admin hanya menambah total bayar.
+- Tarif bukan harga pasar: ditetapkan pemerintah (ESDM) dan ditinjau tiap 3 bulan. PBJT ditetapkan pemerintah daerah (di sini 5%).
+- Di form Beli token: pilih nominal (20 rb … 1 jt atau ketik), isi total bayar, kWh terisi otomatis dan boleh diganti kalau struk mencantumkan JML KWH.
+- Tarif (default 1.699,53) dan PBJT (default 5%) bisa diubah di Pengaturan.
+
+| Token | kWh (R2/3500 VA) |
+|---|---|
+| Rp50.000 | 28,0 |
+| Rp100.000 | 56,0 |
+| Rp200.000 | 112,1 |
+| Rp500.000 | 280,2 |
+
+## Laporan ke Ayah (versi 1.3, 2026-12-31)
+Keputusan: **Cara A**, yaitu tombol kirim manual lewat menu Bagikan iPhone (WhatsApp/Mail). Data tetap di HP, tanpa server. Cara B (otomatis lewat Google Sheet + Apps Script, email mingguan, bot Telegram) disimpan sebagai opsi untuk Tahap 3.
+- Tombol **"Kirim laporan ke Ayah"** selalu ada di Beranda. Isi: periode minggu ini (Senin–Minggu, sampai catatan terakhir; kalau minggu ini belum ada data, minggu lalu), total kWh & Rp, rata-rata/hari, hari paling boros (tanpa hari hasil bagi rata), pembelian token, sisa token & perkiraan habis.
+- **Hari Minggu**, setelah menyimpan catatan meteran untuk hari Minggu (termasuk yang diisi Senin dini hari), muncul ajakan kirim laporan mingguan, sekali per minggu.
+- **Token menipis** (habis ≤ batas hari di Pengaturan): banner punya tombol **"Kabari Ayah"** berisi peringatan + berapa hari token 200 rb cukup. Laporan biasa juga memakai peringatan ini sebagai penutup.
+- WhatsApp otomatis tanpa klik tidak bisa gratis (butuh WhatsApp Business API berbayar).
+
 ## Privasi
 Struk token berisi data pribadi (nomor meter, IDPEL, nama, nomor token, rekening). **Jangan** disimpan di repo ini (repo publik) dan jangan dimasukkan ke aplikasi; cukup RP BAYAR dan JML KWH.
 
@@ -58,7 +81,7 @@ Struk token berisi data pribadi (nomor meter, IDPEL, nama, nomor token, rekening
 - Backup/pulihkan CSV + export ringkasan harian untuk Excel.
 
 ### Versi 2 (nanti, setelah ada data 2–4 minggu)
-Kalkulator beli token, peringatan hari boros, buku kas token, bulan ini vs bulan lalu, pemakaian per orang, anggaran bulanan.
+Kalkulator "berapa hari cukup" untuk rencana beli token, peringatan hari boros, buku kas token, bulan ini vs bulan lalu, pemakaian per orang, anggaran bulanan.
 
 ## Cara hitung di aplikasi (sejak versi 1.1, 2026-12-18)
 Sistem **tutup buku per tanggal**, seperti saldo akhir harian di buku kas. Jam diabaikan.
