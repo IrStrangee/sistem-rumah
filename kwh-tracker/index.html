@@ -89,8 +89,12 @@
           <small class="muted">Dipakai hanya sampai ada catatan beli token. Setelah itu harga dihitung otomatis: Rp bayar ÷ kWh didapat.</small>
         </label>
         <label class="field">
-          <span>Peringatan token menipis jika habis dalam (hari)</span>
+          <span>🟡 Peringatan awal jika token habis dalam (hari)</span>
           <input type="text" inputmode="numeric" id="set-lowdays">
+        </label>
+        <label class="field">
+          <span>🔴 Peringatan mendesak jika token habis dalam (hari)</span>
+          <input type="text" inputmode="numeric" id="set-urgentdays">
         </label>
         <label class="field">
           <span>Tarif PLN per kWh (Rp, sebelum pajak)</span>
@@ -202,13 +206,13 @@
     </form>
   </dialog>
 
-  <!-- Ajakan kirim laporan mingguan (muncul hari Minggu setelah mencatat) -->
-  <dialog id="dlg-weekly" class="sheet">
-    <h2>Minggu ini sudah lengkap 🎉</h2>
-    <p class="muted small" id="weekly-text">Kirim laporan mingguan ke Ayah?</p>
+  <!-- Ajakan kirim pesan ke Ayah (hari Minggu, akhir bulan, setelah isi token) -->
+  <dialog id="dlg-ask" class="sheet">
+    <h2 id="ask-title">Kirim ke Ayah?</h2>
+    <p class="muted small" id="ask-text"></p>
     <div class="row">
       <button type="button" class="btn ghost" data-close>Nanti</button>
-      <button type="button" class="btn primary" id="btn-weekly-send">Kirim ke Ayah</button>
+      <button type="button" class="btn primary" id="btn-ask-send">Kirim ke Ayah</button>
     </div>
   </dialog>
 

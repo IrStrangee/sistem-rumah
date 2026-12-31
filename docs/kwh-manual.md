@@ -66,6 +66,15 @@ Keputusan: **Cara A**, yaitu tombol kirim manual lewat menu Bagikan iPhone (What
 - **Token menipis** (habis ≤ batas hari di Pengaturan): banner punya tombol **"Kabari Ayah"** berisi peringatan + berapa hari token 200 rb cukup. Laporan biasa juga memakai peringatan ini sebagai penutup.
 - WhatsApp otomatis tanpa klik tidak bisa gratis (butuh WhatsApp Business API berbayar).
 
+## Laporan bulanan & peringatan 2 tingkat (versi 1.4, 2026-12-31)
+Keputusan pemilik: laporan tidak lagi per minggu, tapi **per bulan kalender** (Desember = 1–31 Des, lalu otomatis Januari).
+- **Isi laporan**: sisa token hari ini + setara rupiah (sisa kWh × harga per kWh token terakhir) dan perkiraan habis; bulan berjalan (kWh & Rp terpakai, berapa kali isi token & total bayar, perkiraan biaya sebulan penuh); rata-rata 7 hari terakhir (kWh & Rp per hari); tanggal data terakhir. "Hari paling boros" dan baris "dikirim dari aplikasi" dihapus.
+- **Tanggal 1–3**: laporan ikut menampilkan ringkasan bulan lalu secara lengkap (penutupan bulan).
+- **Ajakan kirim**: setelah mencatat hari Minggu atau hari terakhir bulan (sekali per tanggal).
+- **Peringatan 2 tingkat**: 🟡 mulai menipis (habis ≤ 5 hari) dan 🔴 segera isi (habis ≤ 1 hari). Kedua batas bisa diubah di Pengaturan. Pesan berisi sisa kWh & Rp, perkiraan habis, pilihan token 100/200/500 rb beserta berapa hari cukup, dengan keterangan bertanda (*) bahwa hitungannya memakai rata-rata pemakaian 7 hari terakhir.
+- **Kabar token sudah diisi**: setelah menyimpan Beli token, ada ajakan kirim "✅ Token listrik sudah diisi" ke Ayah, supaya tidak beli dobel.
+- **Cek angka janggal**: kalau pemakaian per hari > 2× rata-rata 7 hari terakhir, aplikasi bertanya dulu sebelum menyimpan (bisa karena catatan beli token dobel, token belum dimasukkan ke meteran, atau salah ketik).
+
 ## Privasi
 Struk token berisi data pribadi (nomor meter, IDPEL, nama, nomor token, rekening). **Jangan** disimpan di repo ini (repo publik) dan jangan dimasukkan ke aplikasi; cukup RP BAYAR dan JML KWH.
 

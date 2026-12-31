@@ -3,7 +3,7 @@
    Semua data disimpan di HP (localStorage), tidak dikirim ke mana pun.
    ========================================================= */
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 
 // PENTING: semua key localStorage memakai awalan "sistemrumah_kwh_"
 // supaya tidak bentrok dengan aplikasi lain (bensin-tracker) di domain yang sama.
@@ -61,7 +61,8 @@ function parseRupiah(text) {
 function defaultSettings() {
   return {
     pricePerKwh: 1795, // harga awal, hanya dipakai sebelum ada catatan beli token
-    lowDays: 3,        // peringatan jika token habis dalam X hari
+    lowDays: 5,        // peringatan awal (kuning) jika token habis dalam X hari
+    urgentDays: 1,     // peringatan mendesak (merah) jika token habis dalam X hari
     tariff: 1699.53,   // tarif PLN per kWh sebelum pajak (golongan R2/3500 VA)
     taxPct: 5,         // pajak penerangan jalan (PBJT) dalam persen
   };
@@ -111,6 +112,8 @@ function loadData() {
 }
 
 let data = loadData();
+// Versi 1.4: peringatan jadi 2 tingkat (kuning 5 hari, merah 1 hari)
+if (data.settings.urgentDays === undefined) { data.settings.urgentDays = 1; data.settings.lowDays = 5; }
 
 function saveData() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -234,9 +237,13 @@ function renderHome() {
       const d = est.daysLeft;
       const txt = d < 1 ? 'Habis kurang dari 1 hari lagi' : `Habis ± ${Math.floor(d)} hari lagi`;
       $('est-sub').textContent = `${txt} · ${fmtDate(est.emptyAt)}`;
-      if (d <= data.settings.lowDays) {
+      const level = alertLevel(est);
+      if (level) {
         banner.hidden = false;
-        $('banner-text').textContent = `⚠️ Token menipis: diperkirakan habis ${d < 1 ? 'hari ini' : 'dalam ' + Math.floor(d) + ' hari'}. Siapkan beli token.`;
+        banner.classList.toggle('urgent', level === 'urgent');
+        $('banner-text').textContent = level === 'urgent'
+          ? `🔴 Token hampir habis: diperkirakan habis ${d < 1 ? 'hari ini' : 'dalam ' + Math.floor(d) + ' hari'}. Segera isi token.`
+          : `🟡 Token mulai menipis: diperkirakan habis dalam ${Math.floor(d)} hari. Siap-siap beli token.`;
       }
     }
     $('last-reading').textContent = `Catatan terakhir: sisa ${fmtKwh(est.last.kwh, 2)} kWh · ${fmtKey(est.last.d)}`;
@@ -444,6 +451,17 @@ $('form-reading').addEventListener('submit', (ev) => {
         'Tekan "Batal" untuk memeriksa angka atau mencatat beli token dulu.\n' +
         'Tekan "OK" untuk tetap menyimpan.');
       if (!ok) return;
+    } else {
+      // Cek angka janggal: pemakaian per hari lebih dari 2× rata-rata 7 hari terakhir
+      const avg = averagePerDay(compute());
+      const perDay = (before.kwh + bought - kwh) / daysBetween(before.d, d);
+      if (avg && avg.kwh > 0 && perDay > 2 * avg.kwh && perDay - avg.kwh > 3) {
+        const ok = confirm(
+          `Pemakaian ${fmtKwh(perDay)} kWh/hari, jauh di atas rata-rata (${fmtKwh(avg.kwh)} kWh/hari).\n\n` +
+          'Cek lagi angka meteran dan catatan beli token (dobel? token belum dimasukkan ke meteran?).\n\n' +
+          'Tekan "Batal" untuk memeriksa, "OK" untuk tetap menyimpan.');
+        if (!ok) return;
+      }
     }
   }
 
@@ -453,7 +471,7 @@ $('form-reading').addEventListener('submit', (ev) => {
   $('dlg-reading').close();
   renderAll();
   toast(editingReadingId ? 'Catatan diperbarui ✓' : 'Catatan meteran tersimpan ✓');
-  maybeAskWeekly(d);
+  maybeAskReport(d);
 });
 
 function openPurchaseForm(existing) {
@@ -521,77 +539,128 @@ $('form-purchase').addEventListener('submit', (ev) => {
   if (d > todayKey()) { $('p-error').textContent = 'Tanggal tidak boleh di masa depan.'; return; }
 
   const wasEditing = !!editingPurchaseId;
+  const purchase = { id: editingPurchaseId || newId(), d, nominal: nominal > 0 ? nominal : null, rp, kwh, note: $('p-note').value.trim(), at: new Date().toISOString() };
   data.purchases = data.purchases.filter((p) => p.id !== editingPurchaseId);
-  data.purchases.push({ id: editingPurchaseId || newId(), d, nominal: nominal > 0 ? nominal : null, rp, kwh, note: $('p-note').value.trim(), at: new Date().toISOString() });
+  data.purchases.push(purchase);
   saveData();
   $('dlg-purchase').close();
   renderAll();
-  toast(wasEditing ? 'Pembelian diperbarui ✓' : 'Pembelian token tersimpan ✓ Jangan lupa catat sisa meteran setelah token dimasukkan.');
+  if (wasEditing) toast('Pembelian diperbarui ✓');
+  else askToSend('Token tersimpan ✓', 'Jangan lupa catat sisa meteran setelah token dimasukkan.\n\nKabari Ayah bahwa token sudah diisi?', () => buildBoughtMessage(purchase));
 });
 
-/* ---------- 7. LAPORAN KE AYAH (lewat WhatsApp / menu Bagikan) ---------- */
+/* ---------- 7. LAPORAN & PERINGATAN KE AYAH (lewat WhatsApp / menu Bagikan) ---------- */
 
 const roundRp = (n) => '± ' + fmtRp(Math.round(n / 1000) * 1000);
+const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const monthName = (k) => `${NAMA_BULAN[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
+const monthEnd = (k) => { const d = fromKey(k.slice(0, 8) + '01'); d.setMonth(d.getMonth() + 1); d.setDate(0); return dayKey(d); };
+const fmtNominal = (n) => (n >= 1000000 ? `${n / 1000000} jt` : `${n / 1000} rb`);
+const habisText = (est) => (est.daysLeft < 1 ? 'hari ini' : `± ${Math.floor(est.daysLeft)} hari lagi`);
 
-// Menyusun teks laporan. Periode = minggu ini (mulai Senin) sampai catatan terakhir.
-// Kalau minggu ini belum ada data, pakai minggu lalu (Senin–Minggu).
-function buildReport() {
-  const c = compute();
-  const keys = Object.keys(c.daily).sort();
-  if (keys.length === 0) return null;
-  const today = todayKey();
-  let from = addDays(today, -((fromKey(today).getDay() + 6) % 7));
-  let to = keys[keys.length - 1];
-  if (to < from) { from = addDays(from, -7); to = addDays(from, 6); }
-  const days = keys.filter((k) => k >= from && k <= to);
-  if (days.length === 0) return null;
-  const sum = sumDaily(c.daily, from, to);
-  const sunday = addDays(from, 6);
-
-  const lines = ['⚡ *Laporan Listrik Rumah*'];
-  lines.push(`${fmtKeyShort(from)} – ${fmtKeyShort(sunday)}` + (days[days.length - 1] < sunday ? ` (data s/d ${fmtKeyShort(days[days.length - 1])})` : ''));
-  lines.push('');
-  lines.push(`Pemakaian: *${fmtKwh(sum.kwh)} kWh* (${roundRp(sum.rp)})`);
-  lines.push(`Rata-rata: ${fmtKwh(sum.kwh / sum.days)} kWh/hari`);
-  const real = days.filter((k) => c.daily[k].split === 1);
-  if (real.length >= 2) {
-    const top = real.reduce((a, b) => (c.daily[b].kwh > c.daily[a].kwh ? b : a));
-    lines.push(`Hari paling boros: ${fmtKeyShort(top)} (${fmtKwh(c.daily[top].kwh)} kWh)`);
-  }
-  if (days.some((k) => c.daily[k].split > 1)) lines.push('_Ada hari yang tidak dicatat, angkanya dibagi rata._');
-  const bought = c.purchases.filter((p) => p.d >= from && p.d <= to);
-  if (bought.length) {
-    lines.push(`Beli token: ${bought.length}x, total ${fmtRp(bought.reduce((s, p) => s + p.rp, 0))}`);
-  }
-
-  const est = estimate(c);
-  if (est) {
-    lines.push('');
-    if (est.daysLeft !== null && est.daysLeft <= data.settings.lowDays) {
-      lines.push(...warningLines(est)); // token menipis: tampilkan peringatan saja
-    } else {
-      lines.push(`Sisa token: ± ${fmtKwh(est.kwhNow)} kWh`);
-      if (est.daysLeft !== null) lines.push(`Perkiraan habis: ± ${Math.floor(est.daysLeft)} hari lagi (${fmtDate(est.emptyAt)})`);
-    }
-  }
-  lines.push('', '_dikirim dari aplikasi kWh Rumah_');
-  return lines.join('\n');
+// Tingkat peringatan: 'urgent' (merah), 'low' (kuning) atau null
+function alertLevel(est) {
+  if (!est || est.daysLeft === null) return null;
+  if (est.daysLeft <= data.settings.urgentDays) return 'urgent';
+  if (est.daysLeft <= data.settings.lowDays) return 'low';
+  return null;
 }
 
-function warningLines(est) {
-  const out = ['⚠️ *Token listrik hampir habis*'];
-  out.push(`Sisa ± ${fmtKwh(est.kwhNow)} kWh, perkiraan habis ${est.daysLeft < 1 ? 'hari ini' : '± ' + Math.floor(est.daysLeft) + ' hari lagi'} (${fmtDate(est.emptyAt)}).`);
+// Harga per kWh saat ini (dari pembelian token terakhir) untuk "setara Rp"
+const priceNow = (c) => priceAt(todayKey(), c.purchases);
+
+// Ringkasan satu bulan: kWh, Rp, tanggal data terakhir, pembelian token
+function monthSummary(c, anyDayInMonth) {
+  const from = anyDayInMonth.slice(0, 8) + '01', to = monthEnd(anyDayInMonth);
+  const sum = sumDaily(c.daily, from, to);
+  const keys = Object.keys(c.daily).filter((k) => k >= from && k <= to).sort();
+  const buys = c.purchases.filter((p) => p.d >= from && p.d <= to);
+  return { from, to, sum, lastKey: keys[keys.length - 1] || null, buys, buyRp: buys.reduce((s, p) => s + p.rp, 0) };
+}
+
+function monthLines(m, title) {
+  const out = [title];
+  out.push(m.sum.days ? `Terpakai: ${fmtKwh(m.sum.kwh)} kWh (${roundRp(m.sum.rp)})` : 'Terpakai: belum ada data');
+  out.push(m.buys.length ? `Isi token: ${m.buys.length}x, total ${fmtRp(m.buyRp)}` : 'Isi token: belum ada');
+  return out;
+}
+
+// Blok peringatan token (dipakai di pesan peringatan dan di laporan)
+function warningLines(c, est) {
+  const level = alertLevel(est);
+  const out = [level === 'urgent' ? '🔴 *Token listrik hampir habis, segera isi*' : '🟡 *Token listrik mulai menipis*'];
+  out.push(`Sisa ± ${fmtKwh(est.kwhNow)} kWh (${roundRp(est.kwhNow * priceNow(c))})`);
+  out.push(`Perkiraan habis: ${habisText(est)} (${fmtDate(est.emptyAt)})`);
   if (est.avg && est.avg.kwh > 0) {
-    const k = kwhFromNominal(200000);
-    out.push(`Token 200 rb ≈ ${fmtKwh(k)} kWh, cukup ± ${Math.floor(k / est.avg.kwh)} hari.`);
+    out.push('', 'Pilihan beli token (*):');
+    for (const n of [100000, 200000, 500000]) {
+      const k = kwhFromNominal(n);
+      out.push(`• ${fmtNominal(n)} ≈ ${fmtKwh(k, 0)} kWh → cukup ± ${Math.floor(k / est.avg.kwh)} hari`);
+    }
+    out.push(`(*) dihitung dari rata-rata pemakaian 7 hari terakhir: ${fmtKwh(est.avg.kwh)} kWh/hari`);
   }
   return out;
 }
 
+const lastRecordedLine = (est) => `Data terakhir dicatat: ${fmtKey(est.last.d)}`;
+
+// Laporan: sisa token hari ini, bulan berjalan, rata-rata 7 hari
+function buildReport() {
+  const c = compute();
+  const est = estimate(c);
+  if (!est) return null;
+  const today = todayKey();
+  const lines = ['⚡ *Laporan Listrik Rumah*', `${fmtDate(new Date())} ${today.slice(0, 4)}`, ''];
+
+  if (alertLevel(est)) {
+    lines.push(...warningLines(c, est));
+  } else {
+    lines.push(`🔋 *Sisa token: ± ${fmtKwh(est.kwhNow)} kWh* (setara ${roundRp(est.kwhNow * priceNow(c))})`);
+    if (est.daysLeft !== null) lines.push(`Perkiraan habis: ${habisText(est)} (${fmtDate(est.emptyAt)})`);
+  }
+
+  // Tanggal 1–3: tampilkan juga penutupan bulan lalu secara lengkap
+  if (Number(today.slice(8, 10)) <= 3) {
+    const prev = monthSummary(c, addDays(today.slice(0, 8) + '01', -1));
+    if (prev.sum.days || prev.buys.length) lines.push('', ...monthLines(prev, `🗓️ *${monthName(prev.from)} (lengkap)*`));
+  }
+
+  const m = monthSummary(c, today);
+  lines.push('', ...monthLines(m, `📅 *${monthName(m.from)}*` + (m.lastKey ? ` (s/d ${fmtKeyShort(m.lastKey).replace(/^\w+ /, '')})` : '')));
+  if (m.sum.days && est.avg && m.lastKey && m.lastKey < m.to) {
+    const rest = daysBetween(m.lastKey, m.to);
+    lines.push(`Perkiraan sebulan penuh: ${roundRp(m.sum.rp + est.avg.rp * rest)}`);
+  }
+  if (m.sum.days && Object.keys(c.daily).some((k) => k >= m.from && k <= m.to && c.daily[k].split > 1)) {
+    lines.push('_Ada hari yang tidak dicatat, angkanya dibagi rata._');
+  }
+
+  if (est.avg) {
+    lines.push('', '📊 *Rata-rata 7 hari terakhir*', `${fmtKwh(est.avg.kwh)} kWh/hari (${roundRp(est.avg.rp)}/hari)`);
+  }
+  lines.push('', lastRecordedLine(est));
+  return lines.join('\n');
+}
+
 function buildWarning() {
-  const est = estimate(compute());
+  const c = compute();
+  const est = estimate(c);
   if (!est || est.daysLeft === null) return null;
-  return warningLines(est).join('\n');
+  return [...warningLines(c, est), '', lastRecordedLine(est)].join('\n');
+}
+
+// Kabar setelah isi token
+function buildBoughtMessage(p) {
+  const c = compute();
+  const est = estimate(c);
+  const lines = ['✅ *Token listrik sudah diisi*'];
+  lines.push(`+${fmtKwh(p.kwh)} kWh (${p.nominal ? 'token ' + fmtNominal(p.nominal) + ', ' : ''}bayar ${fmtRp(p.rp)})`);
+  if (est) {
+    let s = `Sisa sekarang ± ${fmtKwh(est.kwhNow)} kWh`;
+    if (est.daysLeft !== null) s += `, cukup ${habisText(est)} (s/d ${fmtDate(est.emptyAt)})`;
+    lines.push(s);
+  }
+  return lines.join('\n');
 }
 
 // Buka menu Bagikan iPhone (pilih WhatsApp → Ayah). Kalau tidak tersedia, buka WhatsApp langsung.
@@ -604,21 +673,33 @@ async function shareText(text) {
   }
 }
 
+// Lembar ajakan: dipakai untuk laporan rutin dan kabar "token sudah diisi"
+let askMessage = null;
+function askToSend(title, text, buildFn) {
+  $('ask-title').textContent = title;
+  $('ask-text').textContent = text;
+  askMessage = buildFn;
+  setTimeout(() => $('dlg-ask').showModal(), 400);
+}
+
 $('btn-share').addEventListener('click', () => shareText(buildReport()));
 $('banner-btn').addEventListener('click', () => shareText(buildWarning()));
-$('btn-weekly-send').addEventListener('click', () => {
-  $('dlg-weekly').close();
-  shareText(buildReport());
+$('btn-ask-send').addEventListener('click', () => {
+  $('dlg-ask').close();
+  if (askMessage) shareText(askMessage());
 });
 
-// Hari Minggu, setelah mencatat: tawarkan kirim laporan mingguan (sekali per minggu)
-function maybeAskWeekly(d) {
-  // (juga kalau catatan Minggu baru diisi lewat tengah malam, hari Senin dini hari)
-  if (fromKey(d).getDay() !== 0 || d < addDays(todayKey(), -1)) return;
-  if (data.settings.lastWeeklyPrompt === d) return;
-  data.settings.lastWeeklyPrompt = d;
+// Setelah mencatat hari Minggu atau hari terakhir bulan: tawarkan kirim laporan (sekali per tanggal).
+// Juga berlaku kalau catatannya baru diisi lewat tengah malam (keesokan harinya).
+function maybeAskReport(d) {
+  if (d < addDays(todayKey(), -1) || data.settings.lastPrompt === d) return;
+  const endOfMonth = d === monthEnd(d);
+  const sunday = fromKey(d).getDay() === 0;
+  if (!endOfMonth && !sunday) return;
+  data.settings.lastPrompt = d;
   saveData();
-  setTimeout(() => $('dlg-weekly').showModal(), 400);
+  if (endOfMonth) askToSend(`${monthName(d)} selesai 🎉`, 'Kirim laporan penutup bulan ke Ayah?', buildReport);
+  else askToSend('Sudah hari Minggu 📅', 'Kirim laporan rutin ke Ayah?', buildReport);
 }
 
 /* ---------- 8. PENGATURAN, BACKUP & PULIHKAN ---------- */
@@ -626,6 +707,7 @@ function maybeAskWeekly(d) {
 function renderSettings() {
   $('set-price').value = Math.round(data.settings.pricePerKwh).toLocaleString('id-ID');
   $('set-lowdays').value = data.settings.lowDays;
+  $('set-urgentdays').value = data.settings.urgentDays;
   $('set-tariff').value = data.settings.tariff.toLocaleString('id-ID', { maximumFractionDigits: 2 });
   $('set-tax').value = String(data.settings.taxPct).replace('.', ',');
   $('app-version').textContent = 'versi ' + APP_VERSION;
@@ -634,11 +716,13 @@ function renderSettings() {
 $('btn-save-settings').addEventListener('click', () => {
   const price = parseRupiah($('set-price').value);
   const low = parseInt($('set-lowdays').value, 10);
+  const urgent = parseInt($('set-urgentdays').value, 10);
   const tariff = parseIdNumber($('set-tariff').value);
   const tax = parseDecimal($('set-tax').value);
-  if (!(price > 0) || !(low >= 0) || !(tariff > 0) || !(tax >= 0)) { toast('Periksa lagi isian pengaturan'); return; }
+  if (!(price > 0) || !(low >= 0) || !(urgent >= 0) || urgent > low || !(tariff > 0) || !(tax >= 0)) { toast('Periksa lagi isian pengaturan'); return; }
   data.settings.pricePerKwh = price;
   data.settings.lowDays = low;
+  data.settings.urgentDays = urgent;
   data.settings.tariff = tariff;
   data.settings.taxPct = tax;
   saveData();

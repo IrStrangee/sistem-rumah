@@ -60,6 +60,8 @@ h2 { margin: 0 0 12px; font-size: 17px; }
 .hero-foot { font-size: 12px; color: var(--primary-soft); }
 
 .banner:not([hidden]) { display: flex; flex-direction: column; gap: 10px; }
+.banner.urgent { background: #FEE2E2; color: #991B1B; }
+.banner.urgent .banner-btn { background: #991B1B; }
 .banner-btn { background: var(--warn-text); color: #FFFFFF; min-height: 44px; align-self: flex-start; }
 .btn.share { background: var(--card); color: var(--primary); border: 1.5px solid var(--primary-soft); gap: 8px; }
 .btn.share svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -192,3 +194,5 @@ h2 { margin: 0 0 12px; font-size: 17px; }
   transition: all .25s; max-width: 90%;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+#ask-text { white-space: pre-line; }
